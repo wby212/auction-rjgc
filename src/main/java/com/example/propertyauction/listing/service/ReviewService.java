@@ -1,0 +1,58 @@
+package com.example.propertyauction.listing.service;
+
+import com.example.propertyauction.auction.AuctionStatus;
+import com.example.propertyauction.auction.persistence.AuctionMapper;
+import com.example.propertyauction.auction.persistence.AuctionReadMapper;
+import com.example.propertyauction.auction.persistence.AuctionSnapshot;
+import com.example.propertyauction.common.persistence.DatabaseClock;
+import com.example.propertyauction.common.web.ApiException;
+import com.example.propertyauction.listing.web.ReviewForm;
+import java.util.List;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class ReviewService {
+    private final AuctionMapper auctions;
+    private final AuctionReadMapper auctionViews;
+    private final DatabaseClock clock;
+
+    public ReviewService(AuctionMapper auctions, AuctionReadMapper auctionViews, DatabaseClock clock) {
+        this.auctions = auctions;
+        this.auctionViews = auctionViews;
+        this.clock = clock;
+    }
+
+    public List<AuctionSnapshot> findPending() {
+        return auctionViews.findPending();
+    }
+
+    @Transactional
+    public Decision decide(long auctionId, ReviewForm form) {
+        AuctionStatus status = switch (form.decision()) {
+            case "APPROVE" -> AuctionStatus.APPROVED;
+            case "REJECT" -> AuctionStatus.REJECTED;
+            default -> throw ApiException.invalid("decision", "审核决定必须为 APPROVE 或 REJECT");
+        };
+        String reason = status == AuctionStatus.REJECTED ? form.reason() : null;
+        if (status == AuctionStatus.REJECTED && (reason == null || reason.isBlank())) {
+            throw ApiException.invalid("reason", "驳回时必须填写原因");
+        }
+
+        var auction = auctions.lockById(auctionId);
+        if (auction == null) {
+            throw ApiException.notFound("AUCTION_NOT_FOUND", "场次不存在");
+        }
+        if (auction.status() != AuctionStatus.PENDING) {
+            throw ApiException.conflict("REVIEW_NOT_PENDING", "只有待审场次可以审核");
+        }
+        if (status == AuctionStatus.APPROVED && !auction.startAt().isAfter(clock.now())) {
+            throw ApiException.conflict("START_TIME_PASSED", "已到达开始时间，请驳回后重新排期");
+        }
+        auctions.recordReview(auctionId, status, reason);
+        return new Decision(auctionId, status, reason);
+    }
+
+    public record Decision(long auctionId, AuctionStatus status, String rejectReason) {
+    }
+}

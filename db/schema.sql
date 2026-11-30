@@ -9,3 +9,41 @@ CREATE TABLE IF NOT EXISTS property_auction.app_user (
     PRIMARY KEY (id),
     UNIQUE KEY uq_app_user_username (username)
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS property_auction.property (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    seller_id BIGINT NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    address VARCHAR(512) NOT NULL,
+    area DECIMAL(65, 30) NOT NULL,
+    layout VARCHAR(128) NOT NULL,
+    image_url VARCHAR(2048),
+    PRIMARY KEY (id),
+    KEY ix_property_seller (seller_id, id),
+    CONSTRAINT fk_property_seller FOREIGN KEY (seller_id) REFERENCES app_user (id),
+    CONSTRAINT chk_property_area CHECK (area > 0)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS property_auction.auction (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    property_id BIGINT NOT NULL,
+    start_price BIGINT NOT NULL,
+    step BIGINT NOT NULL,
+    start_at DATETIME(6) NOT NULL,
+    end_at DATETIME(6) NOT NULL,
+    status ENUM('PENDING', 'REJECTED', 'APPROVED', 'SOLD', 'UNSOLD') NOT NULL,
+    reject_reason VARCHAR(1000),
+    current_price BIGINT,
+    leader_id BIGINT,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_auction_property (property_id),
+    KEY ix_auction_due (status, end_at, id),
+    CONSTRAINT fk_auction_property FOREIGN KEY (property_id) REFERENCES property (id),
+    CONSTRAINT fk_auction_leader FOREIGN KEY (leader_id) REFERENCES app_user (id),
+    CONSTRAINT chk_auction_prices CHECK (start_price > 0 AND step > 0),
+    CONSTRAINT chk_auction_times CHECK (start_at < end_at),
+    CONSTRAINT chk_auction_leader CHECK (
+        (current_price IS NULL AND leader_id IS NULL) OR
+        (current_price IS NOT NULL AND leader_id IS NOT NULL AND current_price >= start_price)
+    )
+) ENGINE=InnoDB;
