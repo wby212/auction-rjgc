@@ -128,8 +128,4 @@ class AuctionReadIntegrationTest extends AuctionIntegrationSupport {
         assertThat(noWinner.path("winner").isNull()).isTrue();
         assertThat(noWinner.path("finalPrice").isNull()).isTrue();
     }
-
-    private void setWindow(PostedListing listing, LocalDateTime start, LocalDateTime end) {
-        jdbc.update("UPDATE auction SET start_at = ?, end_at = ? WHERE id = ?", start, end, listing.auctionId());
-    }
 }

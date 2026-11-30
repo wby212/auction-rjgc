@@ -12,4 +12,7 @@ public interface AppUserMapper {
         Where username = #{username};
     """)
     AppUser findByUsername(@Param("username") String username);
+
+    @Select("SELECT username FROM app_user WHERE id = #{userId}")
+    String findUsernameById(@Param("userId") long userId);
 }

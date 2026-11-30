@@ -5,6 +5,10 @@ import java.time.LocalDateTime;
 public enum AuctionStatus {
     PENDING, REJECTED, APPROVED, SOLD, UNSOLD;
 
+    public boolean isVisibleToBidders() {
+        return this == APPROVED || this == SOLD || this == UNSOLD;
+    }
+
     public Phase phaseAt(LocalDateTime start, LocalDateTime end, LocalDateTime now) {
         if (this != APPROVED) {
             return Phase.valueOf(name());

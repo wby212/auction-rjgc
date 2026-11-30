@@ -1,27 +1,42 @@
 package com.example.propertyauction.auction.web;
 
+import static com.example.propertyauction.auth.session.SessionRoleConfiguration.USER_ID_ATTRIBUTE;
+
 import com.example.propertyauction.auction.AuctionPricing;
 import com.example.propertyauction.auction.AuctionStatus;
 import com.example.propertyauction.auction.AuctionTime;
 import com.example.propertyauction.auction.persistence.AuctionSnapshot;
 import com.example.propertyauction.auction.persistence.BidMapper;
 import com.example.propertyauction.auction.service.AuctionQueryService;
+import com.example.propertyauction.auction.service.BidService;
 import com.example.propertyauction.common.web.RequestIds;
+import com.example.propertyauction.common.web.StrictJsonNumbers;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.List;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 @RestController
 @RequestMapping("/api/auctions")
 public class AuctionController {
     private final AuctionQueryService auctions;
+    private final BidService bids;
 
-    public AuctionController(AuctionQueryService auctions) {
+    public AuctionController(AuctionQueryService auctions, BidService bids) {
         this.auctions = auctions;
+        this.bids = bids;
     }
 
     @GetMapping
@@ -38,6 +53,22 @@ public class AuctionController {
     public List<BidHistoryEntry> history(@PathVariable("auctionId") long auctionId) {
         return auctions.history(RequestIds.requirePositive(auctionId, "auctionId"))
                 .stream().map(BidHistoryEntry::from).toList();
+    }
+
+    @PostMapping("/{auctionId}/bids")
+    @ResponseStatus(HttpStatus.CREATED)
+    public BidReceipt bid(@RequestAttribute(USER_ID_ATTRIBUTE) long bidderId, @PathVariable("auctionId") long auctionId,
+                          @RequestBody @Valid BidForm form) {
+        var accepted = bids.placeBid(RequestIds.requirePositive(auctionId, "auctionId"), bidderId, form.amount());
+        return new BidReceipt(accepted.bidId(), accepted.auctionId(), accepted.amount(), accepted.leader(),
+                AuctionTime.format(accepted.acceptedAt()));
+    }
+
+    public record BidForm(@JsonDeserialize(using = StrictJsonNumbers.LongValue.class)
+                          @NotNull(message = "报价不能为空") @Positive(message = "报价必须为正整数元") Long amount) {
+    }
+
+    public record BidReceipt(long bidId, long auctionId, long amount, AuctionSnapshot.Leader leader, String acceptedAt) {
     }
 
     public record AuctionSummary(long auctionId, long listingId, String title, BigDecimal area, String layout,

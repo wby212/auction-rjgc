@@ -3,6 +3,7 @@ package com.example.propertyauction.auction.persistence;
 import com.example.propertyauction.auction.AuctionStatus;
 import com.example.propertyauction.auction.AuctionTerms;
 import com.example.propertyauction.common.persistence.GeneratedId;
+import java.util.List;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
@@ -44,4 +45,21 @@ public interface AuctionMapper {
             """)
     void recordReview(@Param("auctionId") long auctionId, @Param("status") AuctionStatus status,
                       @Param("reason") String reason);
+
+    @Update("""
+            UPDATE auction SET current_price = #{amount}, leader_id = #{bidderId}
+            WHERE id = #{auctionId}
+            """)
+    int updateLeader(@Param("auctionId") long auctionId, @Param("amount") long amount,
+                     @Param("bidderId") long bidderId);
+
+    @Select("""
+            SELECT id FROM auction
+            WHERE status = 'APPROVED' AND end_at <= NOW(6)
+            ORDER BY end_at, id
+            """)
+    List<Long> findDueIds();
+
+    @Update("UPDATE auction SET status = #{status} WHERE id = #{auctionId}")
+    int recordClose(@Param("auctionId") long auctionId, @Param("status") AuctionStatus status);
 }

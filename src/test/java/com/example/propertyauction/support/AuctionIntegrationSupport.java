@@ -60,7 +60,7 @@ public abstract class AuctionIntegrationSupport {
 
     protected Actor signIn(String username) throws Exception {
         var result = request("POST", "/api/login", Map.of("username", username, "password", DEMO_PASSWORD), null);
-        assertThat(result.status()).isEqualTo(200);
+        assertThat(result.status()).as("sign-in response for %s: %s", username, result.body()).isEqualTo(200);
         String cookie = result.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
         return new Actor(result.body().path("userId").asLong(), cookie);
     }
@@ -115,6 +115,14 @@ public abstract class AuctionIntegrationSupport {
 
     protected static String auctionPath(PostedListing listing) {
         return AUCTIONS + "/" + listing.auctionId();
+    }
+
+    protected void setWindow(PostedListing listing, LocalDateTime start, LocalDateTime end) {
+        jdbc.update("UPDATE auction SET start_at = ?, end_at = ? WHERE id = ?", start, end, listing.auctionId());
+    }
+
+    protected Response bid(PostedListing listing, Actor bidder, long amount) throws Exception {
+        return request("POST", auctionPath(listing) + "/bids", Map.of("amount", amount), bidder);
     }
 
     protected Response request(String method, String path, Object body, Actor actor) throws Exception {
