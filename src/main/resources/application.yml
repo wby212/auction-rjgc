@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: property-auction
+  config:
+    import: "optional:file:./application-local.yml"
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: "${DB_URL:jdbc:mysql://localhost:3306/property_auction}"
+    username: "${DB_USERNAME:}"
+    password: "${DB_PASSWORD:}"
+
+server:
+  port: 8051
+  ssl:
+    enabled: false
+  servlet:
+    session:
+      cookie:
+        path: /
+        secure: false
+        http-only: true
+        same-site: lax
