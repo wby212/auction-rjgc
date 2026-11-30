@@ -47,3 +47,16 @@ CREATE TABLE IF NOT EXISTS property_auction.auction (
         (current_price IS NOT NULL AND leader_id IS NOT NULL AND current_price >= start_price)
     )
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS property_auction.bid (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    auction_id BIGINT NOT NULL,
+    bidder_id BIGINT NOT NULL,
+    amount BIGINT NOT NULL,
+    accepted_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (id),
+    KEY ix_bid_history (auction_id, id),
+    CONSTRAINT fk_bid_auction FOREIGN KEY (auction_id) REFERENCES auction (id),
+    CONSTRAINT fk_bid_bidder FOREIGN KEY (bidder_id) REFERENCES app_user (id),
+    CONSTRAINT chk_bid_amount CHECK (amount > 0)
+) ENGINE=InnoDB;

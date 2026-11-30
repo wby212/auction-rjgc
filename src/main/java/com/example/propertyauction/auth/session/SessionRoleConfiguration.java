@@ -22,6 +22,7 @@ public class SessionRoleConfiguration implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new RoleInterceptor(authorization, "SELLER")).addPathPatterns("/api/seller/**");
         registry.addInterceptor(new RoleInterceptor(authorization, "REVIEWER")).addPathPatterns("/api/reviews/**");
+        registry.addInterceptor(new RoleInterceptor(authorization, "BIDDER")).addPathPatterns("/api/auctions/**");
     }
 
     private record RoleInterceptor(SessionAuthorization authorization, String role) implements HandlerInterceptor {

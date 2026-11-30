@@ -23,4 +23,12 @@ public interface AuctionReadMapper {
 
     @Select(SNAPSHOT + "WHERE a.status = 'PENDING' ORDER BY a.id ASC")
     List<AuctionSnapshot> findPending();
+
+    String VISIBLE = "WHERE a.status IN ('APPROVED', 'SOLD', 'UNSOLD')";
+
+    @Select(SNAPSHOT + VISIBLE + " ORDER BY a.start_at DESC, a.id DESC")
+    List<AuctionSnapshot> findVisible();
+
+    @Select(SNAPSHOT + VISIBLE + " AND a.id = #{auctionId}")
+    AuctionSnapshot findVisibleById(@Param("auctionId") long auctionId);
 }

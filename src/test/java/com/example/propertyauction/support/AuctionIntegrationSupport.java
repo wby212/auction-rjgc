@@ -26,6 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
 public abstract class AuctionIntegrationSupport {
     protected static final String SELLER_LISTINGS = "/api/seller/listings";
     protected static final String REVIEWS = "/api/reviews";
+    protected static final String AUCTIONS = "/api/auctions";
     protected static final String DEMO_PASSWORD = "demo-password";
 
     @LocalServerPort
@@ -45,6 +46,7 @@ public abstract class AuctionIntegrationSupport {
     void cleanFixtures() {
         try {
             for (var listing : postedListings) {
+                jdbc.update("DELETE FROM bid WHERE auction_id = ?", listing.auctionId());
                 jdbc.update("DELETE FROM auction WHERE id = ?", listing.auctionId());
                 jdbc.update("DELETE FROM property WHERE id = ?", listing.listingId());
             }
@@ -104,6 +106,15 @@ public abstract class AuctionIntegrationSupport {
 
     protected Response review(Actor reviewer, PostedListing listing, Map<String, String> form) throws Exception {
         return request("POST", REVIEWS + "/" + listing.auctionId(), form, reviewer);
+    }
+
+    protected void approve(Actor reviewer, PostedListing listing) throws Exception {
+        var result = review(reviewer, listing, Map.of("decision", "APPROVE"));
+        assertThat(result.status()).as("approve response: %s", result.body()).isEqualTo(200);
+    }
+
+    protected static String auctionPath(PostedListing listing) {
+        return AUCTIONS + "/" + listing.auctionId();
     }
 
     protected Response request(String method, String path, Object body, Actor actor) throws Exception {
