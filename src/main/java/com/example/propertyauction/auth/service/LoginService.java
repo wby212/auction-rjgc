@@ -1,12 +1,15 @@
 package com.example.propertyauction.auth.service;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import com.example.propertyauction.auth.persistence.AppUser;
 import com.example.propertyauction.auth.persistence.AppUserMapper;
+import com.example.propertyauction.common.web.ApiException;
 
 @Service 
 public class LoginService {
@@ -24,5 +27,18 @@ public class LoginService {
         }
 
         return Optional.of(user);
+    }
+
+    public void register(String username, String password) {
+        if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw ApiException.invalid("password", "密码最多 72 个 UTF-8 字节");
+        }
+        String passwordHash = passwordEncoder.encode(password);
+
+        try {
+            mapper.addUser(username, passwordHash, "BIDDER");
+        } catch (DuplicateKeyException ex) {
+            throw ApiException.conflict("USERNAME_TAKEN", "用户名已被占用");
+        }
     }
 }

@@ -1,5 +1,6 @@
 package com.example.propertyauction.auth.web;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -11,6 +12,7 @@ import com.example.propertyauction.auth.service.LoginService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
+
 import java.util.Map;
 
 @RestController 
@@ -44,5 +46,11 @@ public class LoginController {
         session.setAttribute("userId", user.id());
         session.setAttribute("role", user.role());
         return ResponseEntity.ok(new LoginResponse(user.id(),user.username(),user.role()));
+    }
+
+    @PostMapping("/api/register")
+    public ResponseEntity<Void> register(@RequestBody @Valid RegisterRequest request) {
+        loginService.register(request.username(), request.password());
+        return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 }
