@@ -50,7 +50,7 @@ public class LoginController {
 
     @PostMapping("/api/register")
     public ResponseEntity<Void> register(@RequestBody @Valid RegisterRequest request) {
-        loginService.register(request.username(), request.password());
+        loginService.register(request.username(), request.password(), request.role());
         return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 }
