@@ -4,7 +4,7 @@ import com.example.propertyauction.auction.AuctionStatus;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-public record AuctionSnapshot(long auctionId, long listingId, long sellerId, String title, String address,
+public record AuctionSnapshot(long auctionId, long listingId, long sellerId, String title, String address, String community,
                               BigDecimal area, String layout, String imageUrl, long startPrice, long step,
                               LocalDateTime startAt, LocalDateTime endAt, AuctionStatus status, String rejectReason,
                               Long currentPrice, Long leaderId, String leaderName, LocalDateTime serverTime) {

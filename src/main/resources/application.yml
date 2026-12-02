@@ -1,6 +1,6 @@
 spring:
   application:
-    name: property-auction
+    name: auction-rjgc
   config:
     import: "optional:file:./application-local.yml"
   datasource:

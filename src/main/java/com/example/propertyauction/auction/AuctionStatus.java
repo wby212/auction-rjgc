@@ -3,7 +3,7 @@ package com.example.propertyauction.auction;
 import java.time.LocalDateTime;
 
 public enum AuctionStatus {
-    PENDING, REJECTED, APPROVED, SOLD, UNSOLD;
+    PENDING, REJECTED, APPROVED, SOLD, UNSOLD, WITHDRAWN;
 
     public boolean isVisibleToBidders() {
         return this == APPROVED || this == SOLD || this == UNSOLD;
@@ -20,6 +20,6 @@ public enum AuctionStatus {
     }
 
     public enum Phase {
-        PENDING, REJECTED, UPCOMING, OPEN, CLOSING, SOLD, UNSOLD
+        PENDING, REJECTED, UPCOMING, OPEN, CLOSING, SOLD, UNSOLD, WITHDRAWN
     }
 }

@@ -12,8 +12,8 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface ListingMapper {
     @Insert("""
-            INSERT INTO property (seller_id, title, address, area, layout, image_url)
-            VALUES (#{sellerId}, #{form.title}, #{form.address}, #{form.area}, #{form.layout},
+            INSERT INTO property (seller_id, title, address, community, area, layout, image_url)
+            VALUES (#{sellerId}, #{form.title}, #{form.address}, #{form.community,jdbcType=VARCHAR}, #{form.area}, #{form.layout},
                     #{form.imageUrl,jdbcType=VARCHAR})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "generated.id", keyColumn = "id")
@@ -29,7 +29,7 @@ public interface ListingMapper {
 
     @Update("""
             UPDATE property
-            SET title = #{form.title}, address = #{form.address}, area = #{form.area},
+            SET title = #{form.title}, address = #{form.address}, community = #{form.community,jdbcType=VARCHAR}, area = #{form.area},
                 layout = #{form.layout}, image_url = #{form.imageUrl,jdbcType=VARCHAR}
             WHERE id = #{listingId}
             """)

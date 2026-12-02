@@ -1,0 +1,2 @@
+ALTER TABLE property_auction.auction
+    MODIFY COLUMN status ENUM('PENDING', 'REJECTED', 'APPROVED', 'SOLD', 'UNSOLD', 'WITHDRAWN') NOT NULL;

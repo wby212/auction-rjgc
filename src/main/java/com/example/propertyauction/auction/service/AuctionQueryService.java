@@ -1,5 +1,6 @@
 package com.example.propertyauction.auction.service;
 
+import com.example.propertyauction.auction.AuctionSearch;
 import com.example.propertyauction.auction.persistence.AuctionReadMapper;
 import com.example.propertyauction.auction.persistence.AuctionSnapshot;
 import com.example.propertyauction.auction.persistence.BidMapper;
@@ -18,8 +19,8 @@ public class AuctionQueryService {
         this.bids = bids;
     }
 
-    public List<AuctionSnapshot> list() {
-        return auctions.findVisible();
+    public List<AuctionSnapshot> list(AuctionSearch search) {
+        return auctions.findVisible(search);
     }
 
     public AuctionSnapshot detail(long auctionId) {

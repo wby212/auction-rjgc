@@ -1,5 +1,6 @@
 package com.example.propertyauction.listing.service;
 
+import com.example.propertyauction.auction.AuctionSearch;
 import com.example.propertyauction.auction.AuctionStatus;
 import com.example.propertyauction.auction.AuctionTerms;
 import com.example.propertyauction.auction.AuctionTime;
@@ -42,8 +43,8 @@ public class ListingService {
         return new Submitted(listingId.getId(), auctionId.getId(), AuctionStatus.PENDING);
     }
 
-    public List<AuctionSnapshot> findOwn(long sellerId) {
-        return auctionViews.findBySeller(sellerId);
+    public List<AuctionSnapshot> findOwn(long sellerId, AuctionSearch search) {
+        return auctionViews.findBySeller(sellerId, search);
     }
 
     @Transactional

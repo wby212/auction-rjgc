@@ -3,6 +3,7 @@ package com.example.propertyauction.auction.web;
 import static com.example.propertyauction.auth.session.SessionRoleConfiguration.USER_ID_ATTRIBUTE;
 
 import com.example.propertyauction.auction.AuctionPricing;
+import com.example.propertyauction.auction.AuctionSearch;
 import com.example.propertyauction.auction.AuctionStatus;
 import com.example.propertyauction.auction.AuctionTime;
 import com.example.propertyauction.auction.persistence.AuctionSnapshot;
@@ -17,6 +18,7 @@ import jakarta.validation.constraints.Positive;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.List;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,6 +26,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.annotation.JsonDeserialize;
@@ -40,8 +43,8 @@ public class AuctionController {
     }
 
     @GetMapping
-    public List<AuctionSummary> list() {
-        return auctions.list().stream().map(AuctionSummary::from).toList();
+    public List<AuctionSummary> list(@RequestParam Map<String, String> filters) {
+        return auctions.list(AuctionSearch.from(filters)).stream().map(AuctionSummary::from).toList();
     }
 
     @GetMapping("/{auctionId}")
@@ -71,17 +74,17 @@ public class AuctionController {
     public record BidReceipt(long bidId, long auctionId, long amount, AuctionSnapshot.Leader leader, String acceptedAt) {
     }
 
-    public record AuctionSummary(long auctionId, long listingId, String title, BigDecimal area, String layout,
+    public record AuctionSummary(long auctionId, long listingId, String title, String community, BigDecimal area, String layout,
                                  String imageUrl, String startAt, String endAt, AuctionStatus status,
                                  AuctionStatus.Phase phase, long startPrice, Long currentPrice) {
         static AuctionSummary from(AuctionSnapshot row) {
-            return new AuctionSummary(row.auctionId(), row.listingId(), row.title(), row.area(), row.layout(),
+            return new AuctionSummary(row.auctionId(), row.listingId(), row.title(), row.community(), row.area(), row.layout(),
                     row.imageUrl(), AuctionTime.format(row.startAt()), AuctionTime.format(row.endAt()),
                     row.status(), row.phase(), row.startPrice(), row.currentPrice());
         }
     }
 
-    public record AuctionDetail(long auctionId, long listingId, String title, String address, BigDecimal area,
+    public record AuctionDetail(long auctionId, long listingId, String title, String address, String community, BigDecimal area,
                                 String layout, String imageUrl, AuctionStatus status, AuctionStatus.Phase phase,
                                 String startAt, String endAt, String serverTime, long startPrice, long step,
                                 Long currentPrice, AuctionSnapshot.Leader leader, BigInteger minNextPrice,
@@ -90,7 +93,7 @@ public class AuctionController {
             var phase = row.phase();
             var minimum = phase == AuctionStatus.Phase.OPEN
                     ? AuctionPricing.minimumNextPrice(row.startPrice(), row.step(), row.currentPrice()) : null;
-            return new AuctionDetail(row.auctionId(), row.listingId(), row.title(), row.address(), row.area(),
+            return new AuctionDetail(row.auctionId(), row.listingId(), row.title(), row.address(), row.community(), row.area(),
                     row.layout(), row.imageUrl(), row.status(), phase, AuctionTime.format(row.startAt()),
                     AuctionTime.format(row.endAt()), AuctionTime.format(row.serverTime()), row.startPrice(), row.step(),
                     row.currentPrice(), row.leader(), minimum, row.result());

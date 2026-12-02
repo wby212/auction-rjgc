@@ -15,6 +15,8 @@ public record ListingForm(
         @NotBlank(message = "房源标题不能为空") @Size(max = 255, message = "房源标题最多 255 个字符") String title,
         @JsonDeserialize(using = StrictStringDeserializer.class)
         @NotBlank(message = "地址不能为空") @Size(max = 512, message = "地址最多 512 个字符") String address,
+        @JsonDeserialize(using = StrictStringDeserializer.class)
+        @Size(max = 128, message = "小区名称最多 128 个字符") String community,
         @JsonDeserialize(using = StrictJsonNumbers.DecimalValue.class)
         @NotNull(message = "建筑面积不能为空") @Positive(message = "建筑面积必须为正数")
         @Digits(integer = 35, fraction = 30, message = "建筑面积超出支持的精度") BigDecimal area,
@@ -34,6 +36,7 @@ public record ListingForm(
     public ListingForm {
         title = title == null ? null : title.strip();
         address = address == null ? null : address.strip();
+        community = community == null || community.isBlank() ? null : community.strip();
         layout = layout == null ? null : layout.strip();
     }
 }

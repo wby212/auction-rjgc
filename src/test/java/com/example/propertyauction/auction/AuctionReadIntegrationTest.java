@@ -2,11 +2,15 @@ package com.example.propertyauction.auction;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.example.propertyauction.auction.service.AuctionClosingService;
 import com.example.propertyauction.support.AuctionIntegrationSupport;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 
@@ -14,6 +18,8 @@ import org.springframework.boot.test.context.SpringBootTest;
         "server.address=127.0.0.1", "auction.closing.enabled=false"
 })
 class AuctionReadIntegrationTest extends AuctionIntegrationSupport {
+    @Autowired
+    private AuctionClosingService closingService;
 
     @Test
     void onlyPublishesApprovedAuctionsAndUsesTheSamePhaseForEveryView() throws Exception {
@@ -24,7 +30,6 @@ class AuctionReadIntegrationTest extends AuctionIntegrationSupport {
         String path = auctionPath(listing);
 
         assertError(request("GET", AUCTIONS, null, null), 401, "UNAUTHENTICATED");
-        assertError(request("GET", AUCTIONS, null, seller), 403, "FORBIDDEN");
         assertError(request("GET", path, null, buyer), 404, "AUCTION_NOT_FOUND");
         assertError(request("GET", path + "/bids", null, buyer), 404, "AUCTION_NOT_FOUND");
         assertThat(ids(request("GET", AUCTIONS, null, buyer).body(), "auctionId")).doesNotContain(listing.auctionId());
@@ -42,6 +47,17 @@ class AuctionReadIntegrationTest extends AuctionIntegrationSupport {
         assertThat(upcoming.body().path("listingId").asLong()).isEqualTo(listing.listingId());
         assertThat(upcoming.body().path("phase").asString()).isEqualTo("UPCOMING");
         assertThat(upcoming.body().path("minNextPrice").isNull()).isTrue();
+        for (var reader : List.of(seller, reviewer)) {
+            var catalog = request("GET", AUCTIONS, null, reader);
+            assertThat(catalog.status()).isEqualTo(200);
+            assertThat(ids(catalog.body(), "auctionId")).contains(listing.auctionId());
+            var detail = request("GET", path, null, reader);
+            assertThat(detail.status()).isEqualTo(200);
+            assertThat(detail.body().path("listingId")).isEqualTo(upcoming.body().path("listingId"));
+            assertThat(detail.body().path("phase")).isEqualTo(upcoming.body().path("phase"));
+            assertThat(request("GET", path + "/bids", null, reader).status()).isEqualTo(200);
+            assertError(bid(listing, reader, 1_000_000), 403, "FORBIDDEN");
+        }
 
         LocalDateTime now = databaseNow();
         setWindow(listing, now.minusMinutes(1), now.plusMinutes(2));
@@ -127,5 +143,126 @@ class AuctionReadIntegrationTest extends AuctionIntegrationSupport {
         assertThat(noWinner.path("outcome").asString()).isEqualTo("UNSOLD");
         assertThat(noWinner.path("winner").isNull()).isTrue();
         assertThat(noWinner.path("finalPrice").isNull()).isTrue();
+
+        assertError(request("POST", REVIEWS + "/" + sold.auctionId() + "/unpublish", null, reviewer),
+                409, "AUCTION_NOT_PUBLISHED");
+    }
+
+    @Test
+    void searchesTitleAddressAndLayoutWithoutChangingVisibility() throws Exception {
+        var seller = signIn("seller_demo");
+        var otherSeller = createTemporarySeller();
+        var reviewer = signIn("reviewer_demo");
+        var buyer = signIn("buyer_a");
+
+        var form = listingForm();
+        form.put("title", "景观露台房");
+        form.put("address", "青云苑 6 栋 302 室");
+        form.put("community", "  银杏院  ");
+        var published = submit(seller, form);
+        approve(reviewer, published);
+
+        var twoBedroom = listingForm();
+        twoBedroom.put("address", "青云苑 银杏院路 7 栋 102 室");
+        twoBedroom.put("community", "翠湖苑");
+        twoBedroom.put("layout", "两室一厅");
+        twoBedroom.put("area", 110);
+        var second = submit(seller, twoBedroom);
+        approve(reviewer, second);
+
+        var pending = submit(otherSeller, form);
+        var ranked = request("GET", search(AUCTIONS, "青云苑"), null, buyer);
+        assertThat(ranked.status()).isEqualTo(200);
+        assertThat(ids(ranked.body(), "auctionId")).contains(published.auctionId(), second.auctionId())
+                .doesNotContain(pending.auctionId());
+
+        for (var reader : List.of(seller, reviewer, buyer)) {
+            var combined = request("GET", search(AUCTIONS, "  青云苑　三室  "), null, reader);
+            assertThat(combined.status()).isEqualTo(200);
+            assertThat(ids(combined.body(), "auctionId")).contains(published.auctionId())
+                    .doesNotContain(second.auctionId(), pending.auctionId());
+        }
+        assertThat(ids(request("GET", search(AUCTIONS, "露台"), null, reviewer).body(), "auctionId"))
+                .contains(published.auctionId()).doesNotContain(second.auctionId());
+        assertThat(ids(request("GET", search(AUCTIONS, "%"), null, buyer).body(), "auctionId"))
+                .doesNotContain(published.auctionId(), second.auctionId());
+
+        for (String filter : List.of("community=" + encode("银杏院"), "layout=" + encode("三室"),
+                "title=" + encode("露台"), "address=" + encode("302 室"), "minArea=89.5&maxArea=89.5")) {
+            var filtered = request("GET", AUCTIONS + "?" + filter, null, buyer);
+            assertThat(filtered.status()).isEqualTo(200);
+            assertThat(ids(filtered.body(), "auctionId")).contains(published.auctionId())
+                    .doesNotContain(second.auctionId(), pending.auctionId());
+        }
+        var combined = request("GET", AUCTIONS + "?community=" + encode("银杏院") + "&minArea=100", null, buyer);
+        assertThat(ids(combined.body(), "auctionId")).doesNotContain(published.auctionId(), second.auctionId());
+        assertThat(request("GET", auctionPath(published), null, buyer).body().path("community").asString())
+                .isEqualTo("银杏院");
+        assertInvalidField(request("GET", AUCTIONS + "?minArea=abc", null, buyer), "minArea");
+        assertInvalidField(request("GET", AUCTIONS + "?minArea=100&maxArea=80", null, buyer), "maxArea");
+
+        var queue = request("GET", search(REVIEWS + "/pending", "青云苑 三室"), null, reviewer);
+        assertThat(queue.status()).isEqualTo(200);
+        assertThat(ids(queue.body(), "auctionId")).contains(pending.auctionId()).doesNotContain(published.auctionId());
+        var own = request("GET", search(SELLER_LISTINGS, "青云苑 三室"), null, seller);
+        assertThat(own.status()).isEqualTo(200);
+        assertThat(ids(own.body(), "listingId")).contains(published.listingId())
+                .doesNotContain(second.listingId(), pending.listingId());
+    }
+
+    @Test
+    void reviewerWithdrawsAnOpenAuctionAndPreservesAcceptedBids() throws Exception {
+        var seller = signIn("seller_demo");
+        var reviewer = signIn("reviewer_demo");
+        var buyer = signIn("buyer_a");
+        var secondBuyer = signIn("buyer_b");
+        var listing = submit(seller, listingForm());
+        String path = auctionPath(listing);
+        String unpublish = REVIEWS + "/" + listing.auctionId() + "/unpublish";
+
+        assertError(request("POST", unpublish, null, null), 401, "UNAUTHENTICATED");
+        assertError(request("POST", unpublish, null, seller), 403, "FORBIDDEN");
+        assertError(request("POST", unpublish, null, buyer), 403, "FORBIDDEN");
+        assertError(request("POST", unpublish, null, reviewer), 409, "AUCTION_NOT_PUBLISHED");
+        assertError(request("POST", REVIEWS + "/" + Long.MAX_VALUE + "/unpublish", null, reviewer),
+                404, "AUCTION_NOT_FOUND");
+
+        approve(reviewer, listing);
+        var now = databaseNow();
+        setWindow(listing, now.minusMinutes(1), now.plusMinutes(5));
+        assertThat(bid(listing, buyer, 1_000_000).status()).isEqualTo(201);
+
+        var revoked = request("POST", unpublish, null, reviewer);
+        assertThat(revoked.status()).isEqualTo(200);
+        assertThat(revoked.body().path("auctionId").asLong()).isEqualTo(listing.auctionId());
+        assertThat(revoked.body().path("status").asString()).isEqualTo("WITHDRAWN");
+        assertThat(revoked.body().path("rejectReason").isNull()).isTrue();
+        for (var reader : List.of(seller, reviewer, buyer)) {
+            assertThat(ids(request("GET", AUCTIONS, null, reader).body(), "auctionId"))
+                    .doesNotContain(listing.auctionId());
+            assertError(request("GET", path, null, reader), 404, "AUCTION_NOT_FOUND");
+            assertError(request("GET", path + "/bids", null, reader), 404, "AUCTION_NOT_FOUND");
+        }
+        assertError(bid(listing, secondBuyer, 1_010_000), 404, "AUCTION_NOT_FOUND");
+        assertError(request("POST", unpublish, null, reviewer), 409, "AUCTION_NOT_PUBLISHED");
+
+        var mine = findRow(request("GET", SELLER_LISTINGS, null, seller).body(), "listingId", listing.listingId());
+        assertThat(mine.path("phase").asString()).isEqualTo("WITHDRAWN");
+        assertThat(mine.path("currentPrice").asLong()).isEqualTo(1_000_000);
+        assertThat(mine.path("result").isNull()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM bid WHERE auction_id = ?", Long.class,
+                listing.auctionId())).isEqualTo(1);
+        setWindow(listing, now.minusMinutes(2), now.minusSeconds(1));
+        assertThat(closingService.closeIfDue(listing.auctionId())).isFalse();
+        assertThat(jdbc.queryForObject("SELECT status FROM auction WHERE id = ?", String.class, listing.auctionId()))
+                .isEqualTo("WITHDRAWN");
+    }
+
+    private static String search(String path, String keyword) {
+        return path + "?keyword=" + encode(keyword);
+    }
+
+    private static String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 }

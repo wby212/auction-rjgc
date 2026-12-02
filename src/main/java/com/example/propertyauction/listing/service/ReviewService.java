@@ -1,5 +1,6 @@
 package com.example.propertyauction.listing.service;
 
+import com.example.propertyauction.auction.AuctionSearch;
 import com.example.propertyauction.auction.AuctionStatus;
 import com.example.propertyauction.auction.persistence.AuctionMapper;
 import com.example.propertyauction.auction.persistence.AuctionReadMapper;
@@ -23,8 +24,8 @@ public class ReviewService {
         this.clock = clock;
     }
 
-    public List<AuctionSnapshot> findPending() {
-        return auctionViews.findPending();
+    public List<AuctionSnapshot> findPending(AuctionSearch search) {
+        return auctionViews.findPending(search);
     }
 
     @Transactional
@@ -51,6 +52,19 @@ public class ReviewService {
         }
         auctions.recordReview(auctionId, status, reason);
         return new Decision(auctionId, status, reason);
+    }
+
+    @Transactional
+    public Decision unpublish(long auctionId) {
+        var auction = auctions.lockById(auctionId);
+        if (auction == null) {
+            throw ApiException.notFound("AUCTION_NOT_FOUND", "场次不存在");
+        }
+        if (auction.status() != AuctionStatus.APPROVED) {
+            throw ApiException.conflict("AUCTION_NOT_PUBLISHED", "只有已上架且未落槌的场次可以撤销发布");
+        }
+        auctions.recordReview(auctionId, AuctionStatus.WITHDRAWN, null);
+        return new Decision(auctionId, AuctionStatus.WITHDRAWN, null);
     }
 
     public record Decision(long auctionId, AuctionStatus status, String rejectReason) {
