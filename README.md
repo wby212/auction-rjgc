@@ -1,6 +1,8 @@
-# auction-rjgc · 商品房竞拍
+# auction-rjgc · 商品房竞拍 · 软件工程小组作业
 
 应用使用 Java 21、Spring Boot 4 和 MySQL 8。默认地址为 `http://localhost:8051`，会话由 `JSESSIONID` 保持，接口时间统一使用北京时间（`+08:00`）。
+
+联调时可查阅[接口文档](商品房竞拍系统接口文档.md)。
 
 ## 初始化和启动
 
