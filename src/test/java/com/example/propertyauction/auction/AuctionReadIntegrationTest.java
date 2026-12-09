@@ -258,6 +258,29 @@ class AuctionReadIntegrationTest extends AuctionIntegrationSupport {
                 .isEqualTo("WITHDRAWN");
     }
 
+    @Test
+    void reviewerCannotWithdrawAfterDeadlineBeforeSettlement() throws Exception {
+        var seller = signIn("seller_demo");
+        var reviewer = signIn("reviewer_demo");
+        var buyer = signIn("buyer_a");
+        var listing = submit(seller, listingForm());
+        approve(reviewer, listing);
+        var start = databaseNow().minusMinutes(1);
+        setWindow(listing, start, databaseNow().plusMinutes(5));
+        assertThat(bid(listing, buyer, 1_000_000).status()).isEqualTo(201);
+        setWindow(listing, start, databaseNow());
+
+        String path = auctionPath(listing);
+        assertError(request("POST", REVIEWS + "/" + listing.auctionId() + "/unpublish", null, reviewer),
+                409, "ENDED");
+        var detail = request("GET", path, null, buyer);
+        assertThat(detail.status()).isEqualTo(200);
+        assertThat(detail.body().path("phase").asString()).isEqualTo("CLOSING");
+        assertThat(request("GET", path + "/bids", null, buyer).body().size()).isEqualTo(1);
+        assertThat(closingService.closeIfDue(listing.auctionId())).isTrue();
+        assertThat(request("GET", path, null, buyer).body().path("phase").asString()).isEqualTo("SOLD");
+    }
+
     private static String search(String path, String keyword) {
         return path + "?keyword=" + encode(keyword);
     }

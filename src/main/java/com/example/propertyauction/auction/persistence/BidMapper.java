@@ -25,6 +25,16 @@ public interface BidMapper {
                    b.accepted_at AS acceptedAt
             FROM bid b
             JOIN app_user u ON u.id = b.bidder_id
+            WHERE b.auction_id = #{auctionId} AND b.bidder_id = #{bidderId} AND b.amount = #{amount}
+            """)
+    HistoryRow findAccepted(@Param("auctionId") long auctionId, @Param("bidderId") long bidderId,
+                            @Param("amount") long amount);
+
+    @Select("""
+            SELECT b.id AS bidId, b.bidder_id AS bidderId, u.username AS bidderName, b.amount,
+                   b.accepted_at AS acceptedAt
+            FROM bid b
+            JOIN app_user u ON u.id = b.bidder_id
             WHERE b.auction_id = #{auctionId}
             ORDER BY b.id ASC
             """)

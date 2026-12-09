@@ -1,5 +1,6 @@
 package com.example.propertyauction.auth.web;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,15 +27,21 @@ public class LoginController {
     @PostMapping ("/api/login")
     public ResponseEntity<?> login(@RequestBody  @Valid LoginRequest loginRequest, HttpServletRequest request){ //前端的请求里面有json{"username": xxx,"password": xxx}，@RequestBody会把它转化成LoginRequest类型，@Valid会校验非法值
         
-        var authenticate = loginService.authenticate(loginRequest.username(), loginRequest.password());
-        if( authenticate.isEmpty()){
-            return ResponseEntity.status(401).body(Map.of(
+        var authentication = loginService.authenticate(loginRequest.username(), loginRequest.password());
+        if (authentication.retryAfterSeconds() > 0) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header(HttpHeaders.RETRY_AFTER, Long.toString(authentication.retryAfterSeconds()))
+                    .body(Map.of("code", "LOGIN_LOCKED", "message", "密码连续错误，登录已冻结，请稍后重试",
+                            "retryAfterSeconds", authentication.retryAfterSeconds()));
+        }
+        AppUser user = authentication.user();
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(
                 "code", "INVALID_CREDENTIALS",
                 "message", "用户名或密码错误"
             ));
         }
 
-        AppUser user = authenticate.get();
         HttpSession session = request.getSession(false);
         if(session == null){
             session = request.getSession();

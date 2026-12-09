@@ -258,7 +258,7 @@ function resultText(result) {
 }
 
 function auctionCard(row, canUnpublish) {
-  const unpublish = canUnpublish && row.status === "APPROVED"
+  const unpublish = canUnpublish && ["UPCOMING", "OPEN"].includes(row.phase)
     ? `<button class="button secondary small" type="button" data-action="unpublish" data-id="${escapeHtml(row.auctionId)}">撤销发布</button>`
     : "";
   return `

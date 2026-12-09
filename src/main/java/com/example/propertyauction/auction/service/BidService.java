@@ -40,6 +40,15 @@ public class BidService {
             throw ApiException.notFound("AUCTION_NOT_FOUND", "场次不存在或尚未上架");
         }
 
+        // An auction's accepted prices strictly increase, so a bidder cannot submit the same price twice.
+        if (auction.currentPrice() != null && amount <= auction.currentPrice()) {
+            var previous = bids.findAccepted(auctionId, bidderId, amount);
+            if (previous != null) {
+                return new AcceptedBid(previous.bidId(), auctionId, previous.amount(),
+                        new AuctionSnapshot.Leader(previous.bidderId(), previous.bidderName()), previous.acceptedAt());
+            }
+        }
+
         // NOW(6) must run after the row lock has been granted.
         LocalDateTime acceptedAt = clock.now();
         if (auction.status() != AuctionStatus.APPROVED || !acceptedAt.isBefore(auction.endAt())) {

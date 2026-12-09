@@ -56,6 +56,7 @@ class LoginIntegrationTest {
         var response = login(DEMO_USERNAME, DEMO_PASSWORD, null);
 
         assertThat(response.statusCode()).isEqualTo(200);
+        assertLoginHeaders(response);
         var body = json.readTree(response.body());
         assertThat(body.size()).isEqualTo(3);
         assertThat(body.path("userId").asLong()).isPositive();
@@ -96,18 +97,66 @@ class LoginIntegrationTest {
 
         assertError(wrongPassword, 401, "INVALID_CREDENTIALS");
         assertError(unknownUser, 401, "INVALID_CREDENTIALS");
+        assertLoginHeaders(wrongPassword);
         assertThat(json.readTree(wrongPassword.body())).isEqualTo(json.readTree(unknownUser.body()));
     }
 
     @Test
-    void rejectsEmptyAndNumericPasswordsBeforeAuthentication() throws Exception {
+    void rejectsEmptyBlankAndNumericLoginParametersBeforeAuthentication() throws Exception {
         var emptyPassword = login(DEMO_USERNAME, "", null);
+        var blankPassword = login(DEMO_USERNAME, "   ", null);
         var numericPassword = login(DEMO_USERNAME, 12345, null);
 
-        for (var response : List.of(emptyPassword, numericPassword)) {
+        for (var response : List.of(emptyPassword, blankPassword, numericPassword)) {
             assertError(response, 400, "INVALID_ARGUMENT");
             assertThat(json.readTree(response.body()).path("field").asString()).isEqualTo("password");
+            assertLoginHeaders(response);
         }
+        var blankUsername = login("   ", DEMO_PASSWORD, null);
+        assertError(blankUsername, 400, "INVALID_ARGUMENT");
+        assertThat(json.readTree(blankUsername.body()).path("field").asString()).isEqualTo("username");
+    }
+
+    @Test
+    void locksLoginForTenMinutesAfterFiveConsecutiveFailures() throws Exception {
+        String username = "login_test_" + UUID.randomUUID();
+        String passwordHash = new BCryptPasswordEncoder().encode(DEMO_PASSWORD);
+        jdbc.update("INSERT INTO app_user (username, password_hash, role) VALUES (?, ?, 'BIDDER')",
+                username, passwordHash);
+        try {
+            assertError(login(username, "wrong", null), 401, "INVALID_CREDENTIALS");
+            assertThat(login(username, DEMO_PASSWORD, null).statusCode()).isEqualTo(200);
+
+            for (int i = 0; i < 4; i++) {
+                assertError(login(username, "wrong", null), 401, "INVALID_CREDENTIALS");
+            }
+            var fifth = login(username, "wrong", null);
+            assertError(fifth, 429, "LOGIN_LOCKED");
+            assertLoginHeaders(fifth);
+            assertThat(fifth.headers().firstValue("Retry-After")).hasValue("600");
+            var lockedUntil = jdbc.queryForObject("SELECT login_locked_until FROM app_user WHERE username = ?",
+                    java.time.LocalDateTime.class, username);
+
+            var locked = login(username, DEMO_PASSWORD, null);
+            assertError(locked, 429, "LOGIN_LOCKED");
+            assertThat(locked.headers().firstValue("Set-Cookie")).isEmpty();
+            assertThat(jdbc.queryForObject("SELECT login_locked_until FROM app_user WHERE username = ?",
+                    java.time.LocalDateTime.class, username)).isEqualTo(lockedUntil);
+
+            jdbc.update("UPDATE app_user SET login_locked_until = NOW(6) - INTERVAL 1 SECOND WHERE username = ?",
+                    username);
+            assertError(login(username, "wrong", null), 401, "INVALID_CREDENTIALS");
+            assertThat(login(username, DEMO_PASSWORD, null).statusCode()).isEqualTo(200);
+            assertThat(jdbc.queryForObject("SELECT failed_login_attempts FROM app_user WHERE username = ?",
+                    Integer.class, username)).isZero();
+        } finally {
+            jdbc.update("DELETE FROM app_user WHERE username = ?", username);
+        }
+    }
+
+    private static void assertLoginHeaders(HttpResponse<String> response) {
+        assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+        assertThat(response.headers().firstValue("X-Content-Type-Options")).hasValue("nosniff");
     }
 
     @Test

@@ -13,11 +13,12 @@ mysql -u root -p < db/schema.sql
 mysql -u root -p < db/demo-user.sql
 ```
 
-升级已有数据库时，运行以下迁移以支持撤销发布和独立小区字段。
+升级已有数据库时，运行以下迁移以支持撤销发布、独立小区字段和登录冻结。
 
 ```bash
 mysql -u root -p < db/migrate-auction-withdrawn.sql
 mysql -u root -p < db/migrate-property-community.sql
+mysql -u root -p < db/migrate-login-lockout.sql
 ```
 
 应用默认连接 `jdbc:mysql://localhost:3306/property_auction`。通过 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD` 设置数据源，或在项目根目录创建本地文件 `application-local.yml`：
@@ -49,7 +50,7 @@ Windows 使用 `mvnw.cmd spring-boot:run`。下列账号的演示密码均为 `d
 在单独的数据库运行测试。测试会启动 HTTP 服务、提交业务请求，并在结束时清理用例创建的数据。
 
 ```bash
-sed 's/property_auction/property_auction_test/g' db/schema.sql db/migrate-auction-withdrawn.sql db/migrate-property-community.sql db/demo-user.sql | mysql -u root -p
+sed 's/property_auction/property_auction_test/g' db/schema.sql db/migrate-auction-withdrawn.sql db/migrate-property-community.sql db/migrate-login-lockout.sql db/demo-user.sql | mysql -u root -p
 DB_URL=jdbc:mysql://localhost:3306/property_auction_test ./mvnw verify
 ```
 

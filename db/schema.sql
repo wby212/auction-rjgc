@@ -6,6 +6,8 @@ CREATE TABLE IF NOT EXISTS property_auction.app_user (
     username VARCHAR(64) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     role ENUM('SELLER', 'REVIEWER', 'BIDDER') NOT NULL,
+    failed_login_attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    login_locked_until DATETIME(6),
     PRIMARY KEY (id),
     UNIQUE KEY uq_app_user_username (username)
 ) ENGINE=InnoDB;

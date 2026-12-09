@@ -63,6 +63,9 @@ public class ReviewService {
         if (auction.status() != AuctionStatus.APPROVED) {
             throw ApiException.conflict("AUCTION_NOT_PUBLISHED", "只有已上架且未落槌的场次可以撤销发布");
         }
+        if (!clock.now().isBefore(auction.endAt())) {
+            throw ApiException.conflict("ENDED", "场次已截止，无法撤销发布");
+        }
         auctions.recordReview(auctionId, AuctionStatus.WITHDRAWN, null);
         return new Decision(auctionId, AuctionStatus.WITHDRAWN, null);
     }
