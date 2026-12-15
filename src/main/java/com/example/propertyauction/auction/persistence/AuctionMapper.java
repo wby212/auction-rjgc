@@ -3,6 +3,7 @@ package com.example.propertyauction.auction.persistence;
 import com.example.propertyauction.auction.AuctionStatus;
 import com.example.propertyauction.auction.AuctionTerms;
 import com.example.propertyauction.common.persistence.GeneratedId;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
@@ -31,6 +32,16 @@ public interface AuctionMapper {
     @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
     AuctionState lockById(@Param("auctionId") long auctionId);
 
+    /** 不加锁读取，供并发方案 B（乐观）与方案 0（无锁对照）使用。 */
+    @Select("""
+            SELECT id, start_price AS startPrice, step, start_at AS startAt, end_at AS endAt, status,
+                   current_price AS currentPrice, leader_id AS leaderId
+            FROM auction
+            WHERE id = #{auctionId}
+            """)
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    AuctionState findById(@Param("auctionId") long auctionId);
+
     @Update("""
             UPDATE auction
             SET start_price = #{terms.startPrice}, step = #{terms.step},
@@ -47,11 +58,24 @@ public interface AuctionMapper {
                       @Param("reason") String reason);
 
     @Update("""
-            UPDATE auction SET current_price = #{amount}, leader_id = #{bidderId}
+            UPDATE auction SET current_price = #{amount}, leader_id = #{bidderId}, end_at = #{endAt}
             WHERE id = #{auctionId}
             """)
     int updateLeader(@Param("auctionId") long auctionId, @Param("amount") long amount,
-                     @Param("bidderId") long bidderId);
+                     @Param("bidderId") long bidderId, @Param("endAt") LocalDateTime endAt);
+
+    /**
+     * 方案 B 的比较并交换（CAS）：只有当前价仍是读取时的值、场次仍在竞价中时才写入。
+     * 当前价严格递增，不会出现 ABA，因此无需额外的版本号列。返回 0 表示被别人抢先。
+     */
+    @Update("""
+            UPDATE auction SET current_price = #{amount}, leader_id = #{bidderId}, end_at = #{endAt}
+            WHERE id = #{auctionId} AND status = 'APPROVED' AND end_at > NOW(6)
+              AND current_price <=> #{expectedPrice,jdbcType=BIGINT}
+            """)
+    int updateLeaderIfUnchanged(@Param("auctionId") long auctionId, @Param("amount") long amount,
+                                @Param("bidderId") long bidderId, @Param("endAt") LocalDateTime endAt,
+                                @Param("expectedPrice") Long expectedPrice);
 
     @Select("""
             SELECT id FROM auction

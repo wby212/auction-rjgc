@@ -64,14 +64,16 @@ public class AuctionController {
                           @RequestBody @Valid BidForm form) {
         var accepted = bids.placeBid(RequestIds.requirePositive(auctionId, "auctionId"), bidderId, form.amount());
         return new BidReceipt(accepted.bidId(), accepted.auctionId(), accepted.amount(), accepted.leader(),
-                AuctionTime.format(accepted.acceptedAt()));
+                AuctionTime.format(accepted.acceptedAt()), AuctionTime.format(accepted.endAt()), accepted.extended());
     }
 
     public record BidForm(@JsonDeserialize(using = StrictJsonNumbers.LongValue.class)
                           @NotNull(message = "报价不能为空") @Positive(message = "报价必须为正整数元") Long amount) {
     }
 
-    public record BidReceipt(long bidId, long auctionId, long amount, AuctionSnapshot.Leader leader, String acceptedAt) {
+    /** endAt 为出价后的截止时间；extended=true 表示本次出价触发了延时竞价。两个字段均为新增，不影响旧客户端。 */
+    public record BidReceipt(long bidId, long auctionId, long amount, AuctionSnapshot.Leader leader, String acceptedAt,
+                             String endAt, boolean extended) {
     }
 
     public record AuctionSummary(long auctionId, long listingId, String title, String community, BigDecimal area, String layout,
