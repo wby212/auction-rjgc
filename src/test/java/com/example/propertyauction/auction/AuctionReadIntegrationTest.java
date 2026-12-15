@@ -258,6 +258,41 @@ class AuctionReadIntegrationTest extends AuctionIntegrationSupport {
                 .isEqualTo("WITHDRAWN");
     }
 
+    @Test
+    void reviewerCannotWithdrawAnAuctionOnceItsEndTimeHasPassed() throws Exception {
+        // BUG-01 回归：已截止但落槌任务尚未执行的时间窗内，撤销必须被拒绝，结果只能由落槌任务给出。
+        var seller = signIn("seller_demo");
+        var reviewer = signIn("reviewer_demo");
+        var buyer = signIn("buyer_a");
+        var sold = submit(seller, listingForm());
+        var unsold = submit(seller, listingForm());
+        approve(reviewer, sold);
+        approve(reviewer, unsold);
+
+        var now = databaseNow();
+        setWindow(sold, now.minusMinutes(1), now.plusMinutes(5));
+        assertThat(bid(sold, buyer, 1_000_000).status()).isEqualTo(201);
+
+        setWindow(sold, now.minusMinutes(2), now.minusSeconds(1));
+        setWindow(unsold, now.minusMinutes(2), now.minusSeconds(1));
+        for (var listing : List.of(sold, unsold)) {
+            assertError(request("POST", REVIEWS + "/" + listing.auctionId() + "/unpublish", null, reviewer),
+                    409, "AUCTION_ENDED");
+            assertThat(jdbc.queryForObject("SELECT status FROM auction WHERE id = ?", String.class,
+                    listing.auctionId())).isEqualTo("APPROVED");
+        }
+
+        assertThat(closingService.closeIfDue(sold.auctionId())).isTrue();
+        assertThat(closingService.closeIfDue(unsold.auctionId())).isTrue();
+        assertThat(jdbc.queryForObject("SELECT status FROM auction WHERE id = ?", String.class, sold.auctionId()))
+                .isEqualTo("SOLD");
+        assertThat(jdbc.queryForObject("SELECT status FROM auction WHERE id = ?", String.class, unsold.auctionId()))
+                .isEqualTo("UNSOLD");
+        var detail = request("GET", auctionPath(sold), null, buyer);
+        assertThat(detail.status()).isEqualTo(200);
+        assertThat(detail.body().path("phase").asString()).isEqualTo("SOLD");
+    }
+
     private static String search(String path, String keyword) {
         return path + "?keyword=" + encode(keyword);
     }

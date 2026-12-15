@@ -63,6 +63,12 @@ public class ReviewService {
         if (auction.status() != AuctionStatus.APPROVED) {
             throw ApiException.conflict("AUCTION_NOT_PUBLISHED", "只有已上架且未落槌的场次可以撤销发布");
         }
+        // BUG-01：截止时间一到，场次结果只能由落槌任务结算为 SOLD 或 UNSOLD。
+        // 状态仍是 APPROVED 只说明落槌任务还没轮到它，不能据此撤销。
+        // 时间取数据库 NOW(6)，并在行锁之后读取，与出价、落槌使用同一时钟和同一把锁。
+        if (!clock.now().isBefore(auction.endAt())) {
+            throw ApiException.conflict("AUCTION_ENDED", "场次已截止，等待系统落槌，不能撤销发布");
+        }
         auctions.recordReview(auctionId, AuctionStatus.WITHDRAWN, null);
         return new Decision(auctionId, AuctionStatus.WITHDRAWN, null);
     }
