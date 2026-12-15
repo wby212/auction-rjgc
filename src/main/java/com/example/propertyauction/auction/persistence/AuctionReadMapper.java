@@ -9,13 +9,15 @@ import org.apache.ibatis.annotations.Select;
 @Mapper
 public interface AuctionReadMapper {
     String SNAPSHOT = """
-            SELECT a.id AS auctionId, p.id AS listingId, p.seller_id AS sellerId, p.title, p.address, p.community, p.area,
+            SELECT a.id AS auctionId, p.id AS listingId, p.seller_id AS sellerId, s.username AS sellerName,
+                   p.title, p.address, p.community, p.area,
                    p.layout, p.image_url AS imageUrl, a.start_price AS startPrice, a.step,
                    a.start_at AS startAt, a.end_at AS endAt, a.status, a.reject_reason AS rejectReason,
                    a.current_price AS currentPrice, a.leader_id AS leaderId, u.username AS leaderName,
                    NOW(6) AS serverTime
             FROM auction a
             JOIN property p ON p.id = a.property_id
+            JOIN app_user s ON s.id = p.seller_id
             LEFT JOIN app_user u ON u.id = a.leader_id
             """;
 

@@ -44,6 +44,7 @@ public class LoginController {
         }
 
         session.setAttribute("userId", user.id());
+        session.setAttribute("username", user.username());
         session.setAttribute("role", user.role());
         return ResponseEntity.ok(new LoginResponse(user.id(),user.username(),user.role()));
     }
