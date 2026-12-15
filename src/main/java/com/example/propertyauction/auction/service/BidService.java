@@ -69,7 +69,7 @@ public class BidService {
         LocalDateTime acceptedAt = clock.now();
         validate(auction, bidderId, amount, acceptedAt);
         String bidderName = requireBidderName(bidderId);
-        LocalDateTime endAt = policy.endAfterBid(auction.endAt(), acceptedAt);
+        LocalDateTime endAt = policy.endAfterBid(auction.endAt(), auction.originalEndAt(), acceptedAt);
 
         long bidId = insertBid(auctionId, bidderId, amount, acceptedAt);
         if (auctions.updateLeader(auctionId, amount, bidderId, endAt) != 1) {
@@ -86,7 +86,7 @@ public class BidService {
                 LocalDateTime acceptedAt = clock.now();
                 validate(auction, bidderId, amount, acceptedAt);
                 String bidderName = requireBidderName(bidderId);
-                LocalDateTime endAt = policy.endAfterBid(auction.endAt(), acceptedAt);
+                LocalDateTime endAt = policy.endAfterBid(auction.endAt(), auction.originalEndAt(), acceptedAt);
                 if (auctions.updateLeaderIfUnchanged(auctionId, amount, bidderId, endAt, auction.currentPrice()) != 1) {
                     return null;
                 }
@@ -108,7 +108,7 @@ public class BidService {
         LocalDateTime acceptedAt = clock.now();
         validate(auction, bidderId, amount, acceptedAt);
         String bidderName = requireBidderName(bidderId);
-        LocalDateTime endAt = policy.endAfterBid(auction.endAt(), acceptedAt);
+        LocalDateTime endAt = policy.endAfterBid(auction.endAt(), auction.originalEndAt(), acceptedAt);
         long bidId = insertBid(auctionId, bidderId, amount, acceptedAt);
         auctions.updateLeader(auctionId, amount, bidderId, endAt);
         return accepted(bidId, auction, amount, bidderId, bidderName, acceptedAt, endAt);

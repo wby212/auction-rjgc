@@ -23,7 +23,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "server.address=127.0.0.1", "auction.closing.enabled=false",
         "auction.anti-sniping.enabled=true", "auction.anti-sniping.window-seconds=120",
-        "auction.anti-sniping.extension-seconds=120"
+        "auction.anti-sniping.extension-seconds=120", "auction.anti-sniping.max-total-extension-seconds=600"
 })
 class AntiSnipingIntegrationTest extends AuctionIntegrationSupport {
     private static final Duration EXTENSION = Duration.ofSeconds(120);
@@ -76,6 +76,52 @@ class AntiSnipingIntegrationTest extends AuctionIntegrationSupport {
         assertThat(receipt.body().path("extended").asBoolean()).isFalse();
         assertThat(time(receipt.body().path("endAt").asString())).isEqualTo(originalEnd);
         assertThat(endAt(listing)).isEqualTo(originalEnd);
+    }
+
+    @Test
+    void theTotalExtensionIsCappedRelativeToTheOriginalDeadline() throws Exception {
+        // FR-27：累计顺延不超过上限（本测试为 600 秒）。模拟该场已被顺延过多次：原定截止在 550 秒前。
+        var listing = openListing(Duration.ofSeconds(30));
+        var now = databaseNow();
+        var original = now.minusSeconds(550);
+        jdbc.update("UPDATE auction SET original_end_at = ? WHERE id = ?", original, listing.auctionId());
+        var buyer = signIn("buyer_a");
+
+        var receipt = bid(listing, buyer, 1_000_000);
+        assertThat(receipt.status()).isEqualTo(201);
+        assertThat(receipt.body().path("extended").asBoolean()).isTrue();
+        var cap = original.plusSeconds(600);
+        assertThat(time(receipt.body().path("endAt").asString())).isEqualTo(cap);
+        assertThat(endAt(listing)).isEqualTo(cap);
+        assertThat(jdbc.queryForObject("SELECT original_end_at FROM auction WHERE id = ?", LocalDateTime.class,
+                listing.auctionId())).isEqualTo(original);
+    }
+
+    @Test
+    void noFurtherExtensionOnceTheCapIsReached() throws Exception {
+        var listing = openListing(Duration.ofSeconds(30));
+        var originalEnd = endAt(listing);
+        jdbc.update("UPDATE auction SET original_end_at = ? WHERE id = ?", originalEnd.minusSeconds(600),
+                listing.auctionId());
+        var buyer = signIn("buyer_a");
+
+        var receipt = bid(listing, buyer, 1_000_000);
+        assertThat(receipt.status()).isEqualTo(201);
+        assertThat(receipt.body().path("extended").asBoolean()).isFalse();
+        assertThat(endAt(listing)).isEqualTo(originalEnd);
+    }
+
+    @Test
+    void theFirstExtensionRemembersTheOriginalDeadline() throws Exception {
+        var listing = openListing(Duration.ofSeconds(30));
+        var originalEnd = endAt(listing);
+        var buyerA = signIn("buyer_a");
+        var buyerB = signIn("buyer_b");
+
+        assertThat(bid(listing, buyerA, 1_000_000).status()).isEqualTo(201);
+        assertThat(bid(listing, buyerB, 1_010_000).status()).isEqualTo(201);
+        assertThat(jdbc.queryForObject("SELECT original_end_at FROM auction WHERE id = ?", LocalDateTime.class,
+                listing.auctionId())).isEqualTo(originalEnd);
     }
 
     @Test

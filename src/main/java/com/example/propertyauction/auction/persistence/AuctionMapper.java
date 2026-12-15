@@ -24,7 +24,7 @@ public interface AuctionMapper {
 
     @Select("""
             SELECT id, start_price AS startPrice, step, start_at AS startAt, end_at AS endAt, status,
-                   current_price AS currentPrice, leader_id AS leaderId
+                   current_price AS currentPrice, leader_id AS leaderId, original_end_at AS originalEndAt
             FROM auction
             WHERE id = #{auctionId}
             FOR UPDATE
@@ -35,7 +35,7 @@ public interface AuctionMapper {
     /** 不加锁读取，供并发方案 B（乐观）与方案 0（无锁对照）使用。 */
     @Select("""
             SELECT id, start_price AS startPrice, step, start_at AS startAt, end_at AS endAt, status,
-                   current_price AS currentPrice, leader_id AS leaderId
+                   current_price AS currentPrice, leader_id AS leaderId, original_end_at AS originalEndAt
             FROM auction
             WHERE id = #{auctionId}
             """)
@@ -45,7 +45,8 @@ public interface AuctionMapper {
     @Update("""
             UPDATE auction
             SET start_price = #{terms.startPrice}, step = #{terms.step},
-                start_at = #{terms.startAt}, end_at = #{terms.endAt}, status = 'PENDING', reject_reason = NULL
+                start_at = #{terms.startAt}, end_at = #{terms.endAt}, original_end_at = NULL,
+                status = 'PENDING', reject_reason = NULL
             WHERE id = #{auctionId}
             """)
     void resubmit(@Param("auctionId") long auctionId, @Param("terms") AuctionTerms terms);
@@ -58,9 +59,12 @@ public interface AuctionMapper {
                       @Param("reason") String reason);
 
     @Update("""
-            UPDATE auction SET current_price = #{amount}, leader_id = #{bidderId}, end_at = #{endAt}
+            UPDATE auction SET current_price = #{amount}, leader_id = #{bidderId},
+                original_end_at = IF(#{endAt} > end_at, COALESCE(original_end_at, end_at), original_end_at),
+                end_at = #{endAt}
             WHERE id = #{auctionId}
             """)
+    // 注意：MySQL 按从左到右执行 SET，original_end_at 必须写在 end_at 之前，才能记下顺延前的旧值。
     int updateLeader(@Param("auctionId") long auctionId, @Param("amount") long amount,
                      @Param("bidderId") long bidderId, @Param("endAt") LocalDateTime endAt);
 
@@ -69,7 +73,9 @@ public interface AuctionMapper {
      * 当前价严格递增，不会出现 ABA，因此无需额外的版本号列。返回 0 表示被别人抢先。
      */
     @Update("""
-            UPDATE auction SET current_price = #{amount}, leader_id = #{bidderId}, end_at = #{endAt}
+            UPDATE auction SET current_price = #{amount}, leader_id = #{bidderId},
+                original_end_at = IF(#{endAt} > end_at, COALESCE(original_end_at, end_at), original_end_at),
+                end_at = #{endAt}
             WHERE id = #{auctionId} AND status = 'APPROVED' AND end_at > NOW(6)
               AND current_price <=> #{expectedPrice,jdbcType=BIGINT}
             """)

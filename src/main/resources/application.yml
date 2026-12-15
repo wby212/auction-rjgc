@@ -18,6 +18,8 @@ auction:
     enabled: true
     window-seconds: 300
     extension-seconds: 300
+    # 单场累计顺延上限（FR-27：不超过 2 小时），到达上限后不再顺延
+    max-total-extension-seconds: 7200
   bidding:
     # pessimistic（方案 A，默认）| optimistic（方案 B）| none（方案 0，仅用于并发对比实验，禁止用于演示）
     concurrency: pessimistic

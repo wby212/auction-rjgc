@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS property_auction.auction (
     step BIGINT NOT NULL,
     start_at DATETIME(6) NOT NULL,
     end_at DATETIME(6) NOT NULL,
+    original_end_at DATETIME(6),
     status ENUM('PENDING', 'REJECTED', 'APPROVED', 'SOLD', 'UNSOLD', 'WITHDRAWN') NOT NULL,
     reject_reason VARCHAR(1000),
     current_price BIGINT,
