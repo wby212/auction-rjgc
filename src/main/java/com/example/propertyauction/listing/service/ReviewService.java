@@ -5,6 +5,8 @@ import com.example.propertyauction.auction.AuctionStatus;
 import com.example.propertyauction.auction.persistence.AuctionMapper;
 import com.example.propertyauction.auction.persistence.AuctionReadMapper;
 import com.example.propertyauction.auction.persistence.AuctionSnapshot;
+import com.example.propertyauction.auction.push.AuctionEvent;
+import com.example.propertyauction.auction.push.AuctionEventHub;
 import com.example.propertyauction.common.persistence.DatabaseClock;
 import com.example.propertyauction.common.web.ApiException;
 import com.example.propertyauction.listing.web.ReviewForm;
@@ -17,11 +19,14 @@ public class ReviewService {
     private final AuctionMapper auctions;
     private final AuctionReadMapper auctionViews;
     private final DatabaseClock clock;
+    private final AuctionEventHub events;
 
-    public ReviewService(AuctionMapper auctions, AuctionReadMapper auctionViews, DatabaseClock clock) {
+    public ReviewService(AuctionMapper auctions, AuctionReadMapper auctionViews, DatabaseClock clock,
+                         AuctionEventHub events) {
         this.auctions = auctions;
         this.auctionViews = auctionViews;
         this.clock = clock;
+        this.events = events;
     }
 
     public List<AuctionSnapshot> findPending(AuctionSearch search) {
@@ -70,6 +75,7 @@ public class ReviewService {
             throw ApiException.conflict("AUCTION_ENDED", "场次已截止，等待系统落槌，不能撤销发布");
         }
         auctions.recordReview(auctionId, AuctionStatus.WITHDRAWN, null);
+        events.publishAfterCommit(AuctionEvent.withdrawn(auctionId)); // FR-30：正在看这一场的竞买人立即得知已撤销
         return new Decision(auctionId, AuctionStatus.WITHDRAWN, null);
     }
 

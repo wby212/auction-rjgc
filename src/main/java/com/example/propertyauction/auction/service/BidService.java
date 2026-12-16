@@ -6,6 +6,8 @@ import com.example.propertyauction.auction.persistence.AuctionMapper;
 import com.example.propertyauction.auction.persistence.AuctionSnapshot;
 import com.example.propertyauction.auction.persistence.AuctionState;
 import com.example.propertyauction.auction.persistence.BidMapper;
+import com.example.propertyauction.auction.push.AuctionEvent;
+import com.example.propertyauction.auction.push.AuctionEventHub;
 import com.example.propertyauction.auth.persistence.AppUserMapper;
 import com.example.propertyauction.auth.session.SessionAccessException;
 import com.example.propertyauction.common.persistence.DatabaseClock;
@@ -40,9 +42,11 @@ public class BidService {
     private final BiddingPolicy policy;
     private final TransactionTemplate transactions;
     private final TransactionTemplate readCommittedTransactions;
+    private final AuctionEventHub events;
 
     public BidService(AuctionMapper auctions, BidMapper bids, DatabaseClock clock, AppUserMapper users,
-                      BiddingPolicy policy, PlatformTransactionManager transactionManager) {
+                      BiddingPolicy policy, PlatformTransactionManager transactionManager, AuctionEventHub events) {
+        this.events = events;
         this.auctions = auctions;
         this.bids = bids;
         this.clock = clock;
@@ -55,11 +59,16 @@ public class BidService {
     }
 
     public AcceptedBid placeBid(long auctionId, long bidderId, long amount) {
-        return switch (policy.concurrency()) {
+        AcceptedBid accepted = switch (policy.concurrency()) {
             case PESSIMISTIC -> transactions.execute(status -> placeWithRowLock(auctionId, bidderId, amount));
             case OPTIMISTIC -> placeWithCompareAndSet(auctionId, bidderId, amount);
             case NONE -> transactions.execute(status -> placeWithoutLock(auctionId, bidderId, amount));
         };
+        // FR-30：只推送已提交的出价。通常走到这里事务已经提交（TransactionTemplate.execute 在提交后才返回），
+        // 立即推送；若调用方外层还有事务（出价加入了外层事务），则等外层提交后再推送。
+        // 失败的出价抛出异常，走不到这里；外层回滚时 afterCommit 不会执行，也不会推送。
+        events.publishAfterCommit(AuctionEvent.bid(accepted));
+        return accepted;
     }
 
     /** 方案 A：行锁。持锁期间完成"读时钟 → 校验 → 插入出价 → 更新领先者/截止时间"。 */
