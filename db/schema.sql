@@ -1,6 +1,13 @@
 CREATE DATABASE IF NOT EXISTS property_auction
     CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS property_auction.auction_catalog_revision (
+    id TINYINT NOT NULL PRIMARY KEY,
+    revision CHAR(36) NOT NULL
+) ENGINE=InnoDB;
+
+INSERT IGNORE INTO property_auction.auction_catalog_revision (id, revision) VALUES (1, UUID());
+
 CREATE TABLE IF NOT EXISTS property_auction.app_user (
     id BIGINT NOT NULL AUTO_INCREMENT,
     username VARCHAR(64) NOT NULL,

@@ -9,6 +9,7 @@ import com.example.propertyauction.common.persistence.DatabaseClock;
 import com.example.propertyauction.common.web.ApiException;
 import com.example.propertyauction.listing.web.ReviewForm;
 import java.util.List;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,6 +52,9 @@ public class ReviewService {
             throw ApiException.conflict("START_TIME_PASSED", "已到达开始时间，请驳回后重新排期");
         }
         auctions.recordReview(auctionId, status, reason);
+        if (status == AuctionStatus.APPROVED) {
+            advanceCatalogRevision();
+        }
         return new Decision(auctionId, status, reason);
     }
 
@@ -67,7 +71,14 @@ public class ReviewService {
             throw ApiException.conflict("ENDED", "场次已截止，无法撤销发布");
         }
         auctions.recordReview(auctionId, AuctionStatus.WITHDRAWN, null);
+        advanceCatalogRevision();
         return new Decision(auctionId, AuctionStatus.WITHDRAWN, null);
+    }
+
+    private void advanceCatalogRevision() {
+        if (auctions.advanceCatalogRevision() != 1) {
+            throw new DataIntegrityViolationException("Auction catalog revision is missing");
+        }
     }
 
     public record Decision(long auctionId, AuctionStatus status, String rejectReason) {

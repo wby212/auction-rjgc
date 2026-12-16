@@ -39,9 +39,19 @@ public interface AuctionReadMapper {
     List<AuctionSnapshot> findPending(@Param("search") AuctionSearch search);
 
     String VISIBLE = "WHERE a.status IN ('APPROVED', 'SOLD', 'UNSOLD')";
+    String CATALOG_ORDER = " ORDER BY a.start_at DESC, a.id DESC";
 
-    @Select("<script>" + SNAPSHOT + VISIBLE + MATCH_FILTERS + "ORDER BY a.start_at DESC, a.id DESC</script>")
+    @Select("<script>" + SNAPSHOT + VISIBLE + MATCH_FILTERS + CATALOG_ORDER + "</script>")
     List<AuctionSnapshot> findVisible(@Param("search") AuctionSearch search);
+
+    @Select("<script>" + SNAPSHOT + VISIBLE + """
+             AND a.id IN
+             <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            """ + CATALOG_ORDER + "</script>")
+    List<AuctionSnapshot> findVisibleByIds(@Param("ids") List<Long> ids);
+
+    @Select("SELECT revision FROM auction_catalog_revision WHERE id = 1")
+    String catalogRevision();
 
     @Select(SNAPSHOT + VISIBLE + " AND a.id = #{auctionId}")
     AuctionSnapshot findVisibleById(@Param("auctionId") long auctionId);

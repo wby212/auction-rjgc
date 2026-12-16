@@ -13,12 +13,13 @@ mysql -u root -p < db/schema.sql
 mysql -u root -p < db/demo-user.sql
 ```
 
-升级已有数据库时，运行以下迁移以支持撤销发布、独立小区字段和登录冻结。
+升级已有数据库时，运行以下迁移以支持撤销发布、独立小区字段、登录冻结和房源搜索缓存。
 
 ```bash
 mysql -u root -p < db/migrate-auction-withdrawn.sql
 mysql -u root -p < db/migrate-property-community.sql
 mysql -u root -p < db/migrate-login-lockout.sql
+mysql -u root -p < db/migrate-auction-search-cache.sql
 ```
 
 应用默认连接 `jdbc:mysql://localhost:3306/property_auction`。通过 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD` 设置数据源，或在项目根目录创建本地文件 `application-local.yml`：
@@ -45,14 +46,28 @@ Windows 使用 `mvnw.cmd spring-boot:run`。下列账号的演示密码均为 `d
 
 前端是 `frontend/` 下独立运行的 Node.js 工程。启动后端后，在该目录运行 `npm start`，然后打开 `http://localhost:8052`。前端默认将 API 请求转发到本机的 HTTP 8051 后端。
 
+## 房源搜索缓存
+
+`GET /api/auctions` 使用 Redis 缓存筛选命中的场次 ID，默认保留 30 秒。每次仍从 MySQL 读取当前价格、竞拍阶段所需的时间和场次可见性。审核通过和撤销发布会在事务内更新目录版本，后续请求使用新版本的缓存键。
+
+Redis 默认连接 `localhost:6379`。本地可用 Docker 启动 Redis。
+
+```bash
+docker run --rm --name auction-redis -p 127.0.0.1:6379:6379 redis:7.4-alpine
+```
+
+可用 `REDIS_HOST`、`REDIS_PORT` 和 Spring Boot 的 `SPRING_DATA_REDIS_PASSWORD` 环境变量配置连接。Redis 无法连接时搜索会回源到 MySQL。只运行 MySQL 时可设 `AUCTION_SEARCH_CACHE_ENABLED=false`，跳过 Redis 查找。
+
 ## 运行集成测试
 
 在单独的数据库运行测试。测试会启动 HTTP 服务、提交业务请求，并在结束时清理用例创建的数据。
 
 ```bash
-sed 's/property_auction/property_auction_test/g' db/schema.sql db/migrate-auction-withdrawn.sql db/migrate-property-community.sql db/migrate-login-lockout.sql db/demo-user.sql | mysql -u root -p
-DB_URL=jdbc:mysql://localhost:3306/property_auction_test ./mvnw verify
+sed 's/property_auction/property_auction_test/g' db/schema.sql db/migrate-auction-withdrawn.sql db/migrate-property-community.sql db/migrate-login-lockout.sql db/migrate-auction-search-cache.sql db/demo-user.sql | mysql -u root -p
+DB_URL=jdbc:mysql://localhost:3306/property_auction_test AUCTION_SEARCH_CACHE_ENABLED=false ./mvnw verify
 ```
+
+运行 Redis 专项测试时，连接独立 Redis，并设置 `AUCTION_RUN_REDIS_TESTS=true` 和 `AUCTION_SEARCH_CACHE_ENABLED=true`。
 
 覆盖登录与角色权限、房源驳回重提、行情与历史、两会话并发报价、跨截止等锁、报价与落槌竞争、事务回滚和重复落槌。
 

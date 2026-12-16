@@ -24,7 +24,7 @@ public record AuctionSearch(List<String> terms, String title, String community, 
         if (keyword == null) {
             return List.of();
         }
-        return WHITESPACE.splitAsStream(keyword).filter(term -> !term.isEmpty()).distinct().toList();
+        return WHITESPACE.splitAsStream(keyword).filter(term -> !term.isEmpty()).distinct().sorted().toList();
     }
 
     private static String text(String value) {

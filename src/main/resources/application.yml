@@ -10,6 +10,18 @@ spring:
     password: "${DB_PASSWORD:}"
     hikari:
       connection-init-sql: "SET time_zone = '+08:00'"
+  data:
+    redis:
+      host: "${REDIS_HOST:localhost}"
+      port: "${REDIS_PORT:6379}"
+      connect-timeout: 250ms
+      timeout: 250ms
+
+auction:
+  search-cache:
+    enabled: "${AUCTION_SEARCH_CACHE_ENABLED:true}"
+    ttl: 30s
+    key-prefix: "auction-rjgc:visible-search"
 
 server:
   port: 8051
