@@ -23,6 +23,19 @@ auction:
     ttl: 30s
     key-prefix: "auction-rjgc:visible-search"
 
+  # 延时竞价：截止前 window-seconds 秒内有人出价，截止时间顺延为"出价时间 + extension-seconds 秒"，可多次触发。
+  # 课堂演示如需更快看到效果，可启动时加 --auction.anti-sniping.window-seconds=60 --auction.anti-sniping.extension-seconds=60
+  anti-sniping:
+    enabled: true
+    window-seconds: 300
+    extension-seconds: 300
+    # 单场累计顺延上限（FR-27：不超过 2 小时），到达上限后不再顺延
+    max-total-extension-seconds: 7200
+  bidding:
+    # pessimistic（方案 A，默认）| optimistic（方案 B）| none（方案 0，仅用于并发对比实验，禁止用于演示）
+    concurrency: pessimistic
+    optimistic-retries: 5
+
 server:
   port: 8051
   ssl:

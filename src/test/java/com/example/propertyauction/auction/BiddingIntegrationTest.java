@@ -38,7 +38,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "server.address=127.0.0.1", "auction.closing.enabled=false"
+        "server.address=127.0.0.1", "auction.closing.enabled=false", "auction.anti-sniping.enabled=false"
 })
 @Import(BiddingIntegrationTest.ProbeConfiguration.class)
 class BiddingIntegrationTest extends AuctionIntegrationSupport {
