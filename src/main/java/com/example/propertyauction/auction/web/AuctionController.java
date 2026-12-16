@@ -76,11 +76,11 @@ public class AuctionController {
 
     public record AuctionSummary(long auctionId, long listingId, String title, String community, BigDecimal area, String layout,
                                  String imageUrl, String startAt, String endAt, AuctionStatus status,
-                                 AuctionStatus.Phase phase, long startPrice, Long currentPrice) {
+                                 AuctionStatus.Phase phase, long startPrice, long step, Long currentPrice) {
         static AuctionSummary from(AuctionSnapshot row) {
             return new AuctionSummary(row.auctionId(), row.listingId(), row.title(), row.community(), row.area(), row.layout(),
                     row.imageUrl(), AuctionTime.format(row.startAt()), AuctionTime.format(row.endAt()),
-                    row.status(), row.phase(), row.startPrice(), row.currentPrice());
+                    row.status(), row.phase(), row.startPrice(), row.step(), row.currentPrice());
         }
     }
 
@@ -88,7 +88,7 @@ public class AuctionController {
                                 String layout, String imageUrl, AuctionStatus status, AuctionStatus.Phase phase,
                                 String startAt, String endAt, String serverTime, long startPrice, long step,
                                 Long currentPrice, AuctionSnapshot.Leader leader, BigInteger minNextPrice,
-                                AuctionSnapshot.Result result) {
+                                AuctionSnapshot.Result result, String sellerName) {
         static AuctionDetail from(AuctionSnapshot row) {
             var phase = row.phase();
             var minimum = phase == AuctionStatus.Phase.OPEN
@@ -96,7 +96,7 @@ public class AuctionController {
             return new AuctionDetail(row.auctionId(), row.listingId(), row.title(), row.address(), row.community(), row.area(),
                     row.layout(), row.imageUrl(), row.status(), phase, AuctionTime.format(row.startAt()),
                     AuctionTime.format(row.endAt()), AuctionTime.format(row.serverTime()), row.startPrice(), row.step(),
-                    row.currentPrice(), row.leader(), minimum, row.result());
+                    row.currentPrice(), row.leader(), minimum, row.result(), row.sellerName());
         }
     }
 

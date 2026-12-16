@@ -42,13 +42,13 @@ public class ReviewController {
         return reviews.unpublish(RequestIds.requirePositive(auctionId, "auctionId"));
     }
 
-    public record PendingListing(long listingId, long auctionId, long sellerId, AuctionStatus status, String title,
-                                 String address, String community, BigDecimal area, String layout, String imageUrl, long startPrice,
-                                 long step, String startAt, String endAt) {
+    public record PendingListing(long listingId, long auctionId, long sellerId, String sellerName, AuctionStatus status,
+                                 String title, String address, String community, BigDecimal area, String layout,
+                                 String imageUrl, long startPrice, long step, String startAt, String endAt) {
         static PendingListing from(AuctionSnapshot row) {
-            return new PendingListing(row.listingId(), row.auctionId(), row.sellerId(), row.status(), row.title(),
-                    row.address(), row.community(), row.area(), row.layout(), row.imageUrl(), row.startPrice(), row.step(),
-                    AuctionTime.format(row.startAt()), AuctionTime.format(row.endAt()));
+            return new PendingListing(row.listingId(), row.auctionId(), row.sellerId(), row.sellerName(), row.status(),
+                    row.title(), row.address(), row.community(), row.area(), row.layout(), row.imageUrl(),
+                    row.startPrice(), row.step(), AuctionTime.format(row.startAt()), AuctionTime.format(row.endAt()));
         }
     }
 }
