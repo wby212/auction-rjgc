@@ -10,6 +10,9 @@ spring:
     password: "${DB_PASSWORD:}"
     hikari:
       connection-init-sql: "SET time_zone = '+08:00'"
+      # 12-17 调优实验（10 / 20 / 40，200 并发，方案 A/B 各 3 轮）：加大连接池没有稳定收益。
+      # 瓶颈是同一场次的热点行锁和每笔提交的磁盘刷写，不是连接数，故保持默认 10。见《04 压测报告》第 7 节
+      maximum-pool-size: 10
 
 auction:
   # 延时竞价：截止前 window-seconds 秒内有人出价，截止时间顺延为"出价时间 + extension-seconds 秒"，可多次触发。
