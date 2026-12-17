@@ -24,9 +24,21 @@ auction:
     # pessimistic（方案 A，默认）| optimistic（方案 B）| none（方案 0，仅用于并发对比实验，禁止用于演示）
     concurrency: pessimistic
     optimistic-retries: 5
+  # NFR-05：到达截止时间后 1 秒内完成落槌。定时任务是 fixedDelay，最坏时延≈间隔 + 一次扫描耗时；
+  # 实测 1000ms 时最大 1104ms（30 场中 4 场超过 1 秒），500ms 时最大 577ms，故取 500。见 perf/measure_closing.py
+  closing:
+    interval-ms: 500
+  # FR-30 场次实时推送（SSE）：心跳间隔（顺带清理已断开的连接）和单条连接最长保持时间，到期后 EventSource 自动重连。
+  # 推送只在本机内存中广播，多实例部署时需改为经消息队列（如 Redis Pub/Sub）转发。
+  push:
+    heartbeat-ms: 15000
+    timeout-ms: 1800000
 
 server:
   port: 8051
+  tomcat:
+    # 默认 100。压测中 200 个用户同时建连、服务器恰好卡顿时，排队队列满会直接拒绝连接（Connection refused）
+    accept-count: 500
   ssl:
     enabled: false
   servlet:
