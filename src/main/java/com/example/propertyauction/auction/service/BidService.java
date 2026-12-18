@@ -139,11 +139,16 @@ public class BidService {
         }
 
         BigInteger minimum = AuctionPricing.minimumNextPrice(auction.startPrice(), auction.step(), auction.currentPrice());
+        BigInteger maximum = AuctionPricing.maximumNextPrice(auction.startPrice(), auction.step(), auction.currentPrice());
+
         if (BigInteger.valueOf(amount).compareTo(minimum) < 0) {
-            throw priceError("PRICE_TOO_LOW", "报价低于最低可报价 " + minimum + " 元", auction.currentPrice(), minimum);
+            throw priceError("PRICE_TOO_LOW", "报价低于最低可报价 " + minimum + " 元", auction.currentPrice(), minimum,maximum);
         }
         if ((amount - auction.startPrice()) % auction.step() != 0) {
-            throw priceError("INVALID_STEP", "报价与起拍价的差额必须为加价步长的整数倍", auction.currentPrice(), minimum);
+            throw priceError("INVALID_STEP", "报价与起拍价的差额必须为加价步长的整数倍", auction.currentPrice(), minimum,maximum);
+        }
+        if (BigInteger.valueOf(amount).compareTo(maximum) > 0) {
+            throw priceError("PRICE_TOO_HIGH", "单次加价不能超过 10 个步长，最高可报 " + maximum + " 元", auction.currentPrice(), minimum,maximum);
         }
     }
 
@@ -167,10 +172,11 @@ public class BidService {
                 endAt, endAt.isAfter(auction.endAt()));
     }
 
-    private static ApiException priceError(String code, String message, Long currentPrice, BigInteger minimum) {
+    private static ApiException priceError(String code, String message, Long currentPrice, BigInteger minimum, BigInteger maximum) {
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("currentPrice", currentPrice);
         details.put("minNextPrice", minimum);
+        details.put("maxNextPrice", maximum);
         return new ApiException(HttpStatus.CONFLICT, code, message, details);
     }
 

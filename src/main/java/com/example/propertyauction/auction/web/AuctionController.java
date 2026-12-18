@@ -89,16 +89,18 @@ public class AuctionController {
     public record AuctionDetail(long auctionId, long listingId, String title, String address, String community, BigDecimal area,
                                 String layout, String imageUrl, AuctionStatus status, AuctionStatus.Phase phase,
                                 String startAt, String endAt, String serverTime, long startPrice, long step,
-                                Long currentPrice, AuctionSnapshot.Leader leader, BigInteger minNextPrice,
+                                Long currentPrice, AuctionSnapshot.Leader leader, BigInteger minNextPrice,BigInteger maxNextPrice,
                                 AuctionSnapshot.Result result) {
         static AuctionDetail from(AuctionSnapshot row) {
             var phase = row.phase();
             var minimum = phase == AuctionStatus.Phase.OPEN
                     ? AuctionPricing.minimumNextPrice(row.startPrice(), row.step(), row.currentPrice()) : null;
+            var maximum = phase == AuctionStatus.Phase.OPEN
+                    ? AuctionPricing.maximumNextPrice(row.startPrice(), row.step(), row.currentPrice()) : null;
             return new AuctionDetail(row.auctionId(), row.listingId(), row.title(), row.address(), row.community(), row.area(),
                     row.layout(), row.imageUrl(), row.status(), phase, AuctionTime.format(row.startAt()),
                     AuctionTime.format(row.endAt()), AuctionTime.format(row.serverTime()), row.startPrice(), row.step(),
-                    row.currentPrice(), row.leader(), minimum, row.result());
+                    row.currentPrice(), row.leader(), minimum, maximum,row.result());
         }
     }
 

@@ -117,6 +117,35 @@ class BiddingIntegrationTest extends AuctionIntegrationSupport {
     }
 
     @Test
+    void rejectsARaiseOfMoreThanTenSteps() throws Exception {
+        var listing = openListing();          // 开一场正在拍的拍卖：起拍价 100 万，步长 1 万
+        var first = signIn("buyer_a");        // 竞买人 A 登录
+        var second = signIn("buyer_b");       // 竞买人 B 登录
+
+        // ① A 首笔报 110 万：超过上限，应被拒绝，并告诉前端上限是 109 万
+        var tooHigh = bid(listing, first, 1_100_000);
+        assertError(tooHigh, 409, "PRICE_TOO_HIGH");
+        assertThat(tooHigh.body().path("maxNextPrice").asLong()).isEqualTo(1_090_000);
+
+        // ② A 报 109 万：刚好等于上限，应成功（201 表示成功）
+        assertThat(bid(listing, first, 1_090_000).status()).isEqualTo(201);
+
+        // ③ B 报 120 万：超过上限，应被拒绝
+        var tooHighAgain = bid(listing, second, 1_200_000);
+        assertError(tooHighAgain, 409, "PRICE_TOO_HIGH");
+        assertThat(tooHighAgain.body().path("maxNextPrice").asLong()).isEqualTo(1_190_000);
+
+        // ④ B 报 119 万：成功
+        assertThat(bid(listing, second, 1_190_000).status()).isEqualTo(201);
+
+        // ⑤ 去数据库核对：当前价是多少、领先者是 B、只记录了 2 笔出价（被拒绝的两笔没有写进去）
+        assertCommittedMarket(listing, first, 1_190_000, second.userId(), 2);
+    }
+
+        
+
+
+    @Test
     void commitsExactlyOneEqualBidFromTwoSessions() throws Exception {
         var listing = openListing();
         var first = signIn("buyer_a");
