@@ -57,6 +57,10 @@ class AntiSnipingIntegrationTest extends AuctionIntegrationSupport {
 
         // 再次在窗口内出价，截止时间继续顺延（可多次触发）。
         var second = bid(listing, buyerB, 1_010_000);
+        var replay = bid(listing, buyerA, 1_000_000);
+        assertThat(replay.status()).isEqualTo(201);
+        assertThat(replay.body()).isEqualTo(first.body());
+        assertThat(request("GET", auctionPath(listing) + "/bids", null, buyerA).body().size()).isEqualTo(2);
         assertThat(second.status()).isEqualTo(201);
         assertThat(second.body().path("extended").asBoolean()).isTrue();
         var secondEnd = time(second.body().path("endAt").asString());

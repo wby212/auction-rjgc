@@ -22,6 +22,20 @@ class AuctionReadIntegrationTest extends AuctionIntegrationSupport {
     private AuctionClosingService closingService;
 
     @Test
+    void sessionReturnsTheLoggedInUserAndLogoutInvalidatesTheCookie() throws Exception {
+        assertError(request("GET", "/api/session", null, null), 401, "UNAUTHENTICATED");
+        var buyer = signIn("buyer_a");
+        var session = request("GET", "/api/session", null, buyer);
+        assertThat(session.status()).isEqualTo(200);
+        assertThat(session.body().path("userId").asLong()).isEqualTo(buyer.userId());
+        assertThat(session.body().path("username").asString()).isEqualTo("buyer_a");
+        assertThat(session.body().path("role").asString()).isEqualTo("BIDDER");
+        assertThat(request("POST", "/api/logout", null, buyer).status()).isEqualTo(204);
+        assertError(request("GET", "/api/session", null, buyer), 401, "UNAUTHENTICATED");
+        assertError(request("GET", AUCTIONS, null, buyer), 401, "UNAUTHENTICATED");
+    }
+
+    @Test
     void onlyPublishesApprovedAuctionsAndUsesTheSamePhaseForEveryView() throws Exception {
         var seller = signIn("seller_demo");
         var reviewer = signIn("reviewer_demo");
@@ -44,12 +58,15 @@ class AuctionReadIntegrationTest extends AuctionIntegrationSupport {
 
         var upcoming = request("GET", path, null, buyer);
         assertThat(upcoming.status()).isEqualTo(200);
+        assertThat(upcoming.body().path("sellerName").asString()).isEqualTo("seller_demo");
         assertThat(upcoming.body().path("listingId").asLong()).isEqualTo(listing.listingId());
         assertThat(upcoming.body().path("phase").asString()).isEqualTo("UPCOMING");
         assertThat(upcoming.body().path("minNextPrice").isNull()).isTrue();
         for (var reader : List.of(seller, reviewer)) {
             var catalog = request("GET", AUCTIONS, null, reader);
             assertThat(catalog.status()).isEqualTo(200);
+            assertThat(findRow(catalog.body(), "auctionId", listing.auctionId()).path("step").asLong())
+                    .isEqualTo(10_000);
             assertThat(ids(catalog.body(), "auctionId")).contains(listing.auctionId());
             var detail = request("GET", path, null, reader);
             assertThat(detail.status()).isEqualTo(200);
@@ -259,6 +276,29 @@ class AuctionReadIntegrationTest extends AuctionIntegrationSupport {
     }
 
     @Test
+    void reviewerCannotWithdrawAfterDeadlineBeforeSettlement() throws Exception {
+        var seller = signIn("seller_demo");
+        var reviewer = signIn("reviewer_demo");
+        var buyer = signIn("buyer_a");
+        var listing = submit(seller, listingForm());
+        approve(reviewer, listing);
+        var start = databaseNow().minusMinutes(1);
+        setWindow(listing, start, databaseNow().plusMinutes(5));
+        assertThat(bid(listing, buyer, 1_000_000).status()).isEqualTo(201);
+        setWindow(listing, start, databaseNow());
+
+        String path = auctionPath(listing);
+        assertError(request("POST", REVIEWS + "/" + listing.auctionId() + "/unpublish", null, reviewer),
+                409, "ENDED");
+        var detail = request("GET", path, null, buyer);
+        assertThat(detail.status()).isEqualTo(200);
+        assertThat(detail.body().path("phase").asString()).isEqualTo("CLOSING");
+        assertThat(request("GET", path + "/bids", null, buyer).body().size()).isEqualTo(1);
+        assertThat(closingService.closeIfDue(listing.auctionId())).isTrue();
+        assertThat(request("GET", path, null, buyer).body().path("phase").asString()).isEqualTo("SOLD");
+    }
+
+    @Test
     void reviewerCannotWithdrawAnAuctionOnceItsEndTimeHasPassed() throws Exception {
         // BUG-01 回归：已截止但落槌任务尚未执行的时间窗内，撤销必须被拒绝，结果只能由落槌任务给出。
         var seller = signIn("seller_demo");
@@ -277,7 +317,7 @@ class AuctionReadIntegrationTest extends AuctionIntegrationSupport {
         setWindow(unsold, now.minusMinutes(2), now.minusSeconds(1));
         for (var listing : List.of(sold, unsold)) {
             assertError(request("POST", REVIEWS + "/" + listing.auctionId() + "/unpublish", null, reviewer),
-                    409, "AUCTION_ENDED");
+                    409, "ENDED");
             assertThat(jdbc.queryForObject("SELECT status FROM auction WHERE id = ?", String.class,
                     listing.auctionId())).isEqualTo("APPROVED");
         }
@@ -288,6 +328,10 @@ class AuctionReadIntegrationTest extends AuctionIntegrationSupport {
                 .isEqualTo("SOLD");
         assertThat(jdbc.queryForObject("SELECT status FROM auction WHERE id = ?", String.class, unsold.auctionId()))
                 .isEqualTo("UNSOLD");
+        for (var listing : List.of(sold, unsold)) {
+            assertError(request("POST", REVIEWS + "/" + listing.auctionId() + "/unpublish", null, reviewer),
+                    409, "AUCTION_NOT_PUBLISHED");
+        }
         var detail = request("GET", auctionPath(sold), null, buyer);
         assertThat(detail.status()).isEqualTo(200);
         assertThat(detail.body().path("phase").asString()).isEqualTo("SOLD");

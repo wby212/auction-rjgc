@@ -31,6 +31,7 @@ class ListingIntegrationTest extends AuctionIntegrationSupport {
         var item = findRow(queue.body(), "auctionId", listing.auctionId());
         assertThat(item.path("listingId").asLong()).isEqualTo(listing.listingId());
         assertThat(item.path("sellerId").asLong()).isEqualTo(seller.userId());
+        assertThat(item.path("sellerName").asString()).isEqualTo("seller_demo");
         assertThat(item.path("title").asString()).isEqualTo("春和苑 2 栋 301 室");
         assertThat(item.path("startAt").asString()).endsWith("+08:00");
         assertThat(OffsetDateTime.parse(item.path("startAt").asString()).toInstant())

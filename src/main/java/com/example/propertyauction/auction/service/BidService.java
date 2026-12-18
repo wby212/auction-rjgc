@@ -25,7 +25,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 出价服务。三种并发控制方案由 {@link BiddingPolicy#concurrency()} 选择，业务规则（{@link #validate}）完全相同：
+ * 出价服务。三种并发控制方案由 {@link BiddingPolicy#concurrency()} 选择，业务规则（{@link #validateOrReplay}）完全相同：
  * <ul>
  *   <li>方案 A（默认）{@link #placeWithRowLock}：先 SELECT ... FOR UPDATE 锁住场次行，再读时钟、校验、写入。</li>
  *   <li>方案 B {@link #placeWithCompareAndSet}：不加锁读取，用"当前价未变"作为条件更新，失败则在新事务里重读重试。</li>
@@ -76,11 +76,14 @@ public class BidService {
         var auction = auctions.lockById(auctionId);
         // NOW(6) must run after the row lock has been granted.
         LocalDateTime acceptedAt = clock.now();
-        validate(auction, bidderId, amount, acceptedAt);
+        var replay = validateOrReplay(auction, bidderId, amount, acceptedAt);
+        if (replay != null) {
+            return replay;
+        }
         String bidderName = requireBidderName(bidderId);
         LocalDateTime endAt = policy.endAfterBid(auction.endAt(), auction.originalEndAt(), acceptedAt);
 
-        long bidId = insertBid(auctionId, bidderId, amount, acceptedAt);
+        long bidId = insertBid(auction, bidderId, amount, acceptedAt, endAt);
         if (auctions.updateLeader(auctionId, amount, bidderId, endAt) != 1) {
             throw new DataIntegrityViolationException("Could not update the leading bid for auction " + auctionId);
         }
@@ -93,13 +96,16 @@ public class BidService {
             AcceptedBid result = readCommittedTransactions.execute(status -> {
                 var auction = auctions.findById(auctionId);
                 LocalDateTime acceptedAt = clock.now();
-                validate(auction, bidderId, amount, acceptedAt);
+                var replay = validateOrReplay(auction, bidderId, amount, acceptedAt);
+                if (replay != null) {
+                    return replay;
+                }
                 String bidderName = requireBidderName(bidderId);
                 LocalDateTime endAt = policy.endAfterBid(auction.endAt(), auction.originalEndAt(), acceptedAt);
                 if (auctions.updateLeaderIfUnchanged(auctionId, amount, bidderId, endAt, auction.currentPrice()) != 1) {
                     return null;
                 }
-                long bidId = insertBid(auctionId, bidderId, amount, acceptedAt);
+                long bidId = insertBid(auction, bidderId, amount, acceptedAt, endAt);
                 return accepted(bidId, auction, amount, bidderId, bidderName, acceptedAt, endAt);
             });
             if (result != null) {
@@ -115,18 +121,29 @@ public class BidService {
     private AcceptedBid placeWithoutLock(long auctionId, long bidderId, long amount) {
         var auction = auctions.findById(auctionId);
         LocalDateTime acceptedAt = clock.now();
-        validate(auction, bidderId, amount, acceptedAt);
+        var replay = validateOrReplay(auction, bidderId, amount, acceptedAt);
+        if (replay != null) {
+            return replay;
+        }
         String bidderName = requireBidderName(bidderId);
         LocalDateTime endAt = policy.endAfterBid(auction.endAt(), auction.originalEndAt(), acceptedAt);
-        long bidId = insertBid(auctionId, bidderId, amount, acceptedAt);
+        long bidId = insertBid(auction, bidderId, amount, acceptedAt, endAt);
         auctions.updateLeader(auctionId, amount, bidderId, endAt);
         return accepted(bidId, auction, amount, bidderId, bidderName, acceptedAt, endAt);
     }
 
     /** 三种方案共用的业务规则。 */
-    private static void validate(AuctionState auction, long bidderId, long amount, LocalDateTime acceptedAt) {
+    private AcceptedBid validateOrReplay(AuctionState auction, long bidderId, long amount, LocalDateTime acceptedAt) {
         if (auction == null || !auction.status().isVisibleToBidders()) {
             throw ApiException.notFound("AUCTION_NOT_FOUND", "场次不存在或尚未上架");
+        }
+        if (auction.currentPrice() != null && amount <= auction.currentPrice()) {
+            var previous = bids.findAccepted(auction.id(), bidderId, amount);
+            if (previous != null) {
+                return new AcceptedBid(previous.bidId(), auction.id(), amount,
+                        new AuctionSnapshot.Leader(bidderId, previous.bidderName()), previous.acceptedAt(),
+                        previous.receiptEndAt(), previous.extended());
+            }
         }
         if (auction.status() != AuctionStatus.APPROVED || !acceptedAt.isBefore(auction.endAt())) {
             throw ApiException.conflict("ENDED", "场次已截止");
@@ -150,6 +167,7 @@ public class BidService {
         if (BigInteger.valueOf(amount).compareTo(maximum) > 0) {
             throw priceError("PRICE_TOO_HIGH", "单次加价不能超过 10 个步长，最高可报 " + maximum + " 元", auction.currentPrice(), minimum,maximum);
         }
+        return null;
     }
 
     private String requireBidderName(long bidderId) {
@@ -160,9 +178,9 @@ public class BidService {
         return bidderName;
     }
 
-    private long insertBid(long auctionId, long bidderId, long amount, LocalDateTime acceptedAt) {
+    private long insertBid(AuctionState auction, long bidderId, long amount, LocalDateTime acceptedAt, LocalDateTime endAt) {
         var generated = new GeneratedId();
-        bids.insert(generated, auctionId, bidderId, amount, acceptedAt);
+        bids.insert(generated, auction.id(), bidderId, amount, acceptedAt, endAt, endAt.isAfter(auction.endAt()));
         return generated.getId();
     }
 

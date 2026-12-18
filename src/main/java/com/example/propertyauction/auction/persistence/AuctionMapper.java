@@ -58,6 +58,9 @@ public interface AuctionMapper {
     void recordReview(@Param("auctionId") long auctionId, @Param("status") AuctionStatus status,
                       @Param("reason") String reason);
 
+    @Update("UPDATE auction_catalog_revision SET revision = UUID() WHERE id = 1")
+    int advanceCatalogRevision();
+
     @Update("""
             UPDATE auction SET current_price = #{amount}, leader_id = #{bidderId},
                 original_end_at = IF(#{endAt} > end_at, COALESCE(original_end_at, end_at), original_end_at),

@@ -13,14 +13,31 @@ import org.springframework.transaction.annotation.Transactional;
 public class AuctionQueryService {
     private final AuctionReadMapper auctions;
     private final BidMapper bids;
+    private final AuctionSearchCache searchCache;
 
-    public AuctionQueryService(AuctionReadMapper auctions, BidMapper bids) {
+    public AuctionQueryService(AuctionReadMapper auctions, BidMapper bids, AuctionSearchCache searchCache) {
         this.auctions = auctions;
         this.bids = bids;
+        this.searchCache = searchCache;
     }
 
     public List<AuctionSnapshot> list(AuctionSearch search) {
-        return auctions.findVisible(search);
+        if (!searchCache.enabled()) {
+            return auctions.findVisible(search);
+        }
+
+        // The revision changes in the same MySQL transaction as publishing or withdrawal.
+        // A delayed cache fill can therefore only write to its original revision.
+        String key = searchCache.key(auctions.catalogRevision(), search);
+        var cached = searchCache.getIds(key);
+        if (cached.isPresent()) {
+            var ids = cached.get();
+            return ids.isEmpty() ? List.of() : auctions.findVisibleByIds(ids);
+        }
+
+        var results = auctions.findVisible(search);
+        searchCache.putIds(key, results.stream().map(AuctionSnapshot::auctionId).toList());
+        return results;
     }
 
     public AuctionSnapshot detail(long auctionId) {

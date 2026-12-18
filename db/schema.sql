@@ -1,11 +1,20 @@
 CREATE DATABASE IF NOT EXISTS property_auction
     CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS property_auction.auction_catalog_revision (
+    id TINYINT NOT NULL PRIMARY KEY,
+    revision CHAR(36) NOT NULL
+) ENGINE=InnoDB;
+
+INSERT IGNORE INTO property_auction.auction_catalog_revision (id, revision) VALUES (1, UUID());
+
 CREATE TABLE IF NOT EXISTS property_auction.app_user (
     id BIGINT NOT NULL AUTO_INCREMENT,
     username VARCHAR(64) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     role ENUM('SELLER', 'REVIEWER', 'BIDDER') NOT NULL,
+    failed_login_attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    login_locked_until DATETIME(6),
     PRIMARY KEY (id),
     UNIQUE KEY uq_app_user_username (username)
 ) ENGINE=InnoDB;
@@ -56,6 +65,8 @@ CREATE TABLE IF NOT EXISTS property_auction.bid (
     bidder_id BIGINT NOT NULL,
     amount BIGINT NOT NULL,
     accepted_at DATETIME(6) NOT NULL,
+    extended BOOLEAN NOT NULL DEFAULT FALSE,
+    receipt_end_at DATETIME(6) NULL,
     PRIMARY KEY (id),
     KEY ix_bid_history (auction_id, id),
     CONSTRAINT fk_bid_auction FOREIGN KEY (auction_id) REFERENCES auction (id),

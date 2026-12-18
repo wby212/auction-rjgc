@@ -11,6 +11,7 @@ import com.example.propertyauction.common.persistence.DatabaseClock;
 import com.example.propertyauction.common.web.ApiException;
 import com.example.propertyauction.listing.web.ReviewForm;
 import java.util.List;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,6 +57,9 @@ public class ReviewService {
             throw ApiException.conflict("START_TIME_PASSED", "已到达开始时间，请驳回后重新排期");
         }
         auctions.recordReview(auctionId, status, reason);
+        if (status == AuctionStatus.APPROVED) {
+            advanceCatalogRevision();
+        }
         return new Decision(auctionId, status, reason);
     }
 
@@ -68,15 +72,19 @@ public class ReviewService {
         if (auction.status() != AuctionStatus.APPROVED) {
             throw ApiException.conflict("AUCTION_NOT_PUBLISHED", "只有已上架且未落槌的场次可以撤销发布");
         }
-        // BUG-01：截止时间一到，场次结果只能由落槌任务结算为 SOLD 或 UNSOLD。
-        // 状态仍是 APPROVED 只说明落槌任务还没轮到它，不能据此撤销。
-        // 时间取数据库 NOW(6)，并在行锁之后读取，与出价、落槌使用同一时钟和同一把锁。
         if (!clock.now().isBefore(auction.endAt())) {
-            throw ApiException.conflict("AUCTION_ENDED", "场次已截止，等待系统落槌，不能撤销发布");
+            throw ApiException.conflict("ENDED", "场次已截止，无法撤销发布");
         }
         auctions.recordReview(auctionId, AuctionStatus.WITHDRAWN, null);
+        advanceCatalogRevision();
         events.publishAfterCommit(AuctionEvent.withdrawn(auctionId)); // FR-30：正在看这一场的竞买人立即得知已撤销
         return new Decision(auctionId, AuctionStatus.WITHDRAWN, null);
+    }
+
+    private void advanceCatalogRevision() {
+        if (auctions.advanceCatalogRevision() != 1) {
+            throw new DataIntegrityViolationException("Auction catalog revision is missing");
+        }
     }
 
     public record Decision(long auctionId, AuctionStatus status, String rejectReason) {

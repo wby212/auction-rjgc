@@ -101,7 +101,10 @@ class BiddingIntegrationTest extends AuctionIntegrationSupport {
         assertThat(accepted.body().path("auctionId").asLong()).isEqualTo(listing.auctionId());
         assertThat(accepted.body().path("leader").path("displayName").asString()).isEqualTo("buyer_a");
 
-        assertError(bid(listing, first, 1_000_000), 409, "ALREADY_LEADING");
+        var retried = bid(listing, first, 1_000_000);
+        assertThat(retried.status()).isEqualTo(201);
+        assertThat(retried.body()).isEqualTo(accepted.body());
+        assertError(bid(listing, first, 1_010_000), 409, "ALREADY_LEADING");
         var tooLow = bid(listing, second, 1_005_000);
         assertError(tooLow, 409, "PRICE_TOO_LOW");
         var wrongStep = bid(listing, second, 1_015_000);
@@ -111,9 +114,15 @@ class BiddingIntegrationTest extends AuctionIntegrationSupport {
             assertThat(conflict.body().path("minNextPrice").asLong()).isEqualTo(1_010_000);
         }
         assertThat(bid(listing, second, 1_030_000).status()).isEqualTo(201);
+        assertThat(bid(listing, first, 1_000_000).body()).isEqualTo(accepted.body());
         var history = assertCommittedMarket(listing, first, 1_030_000, second.userId(), 2);
         assertThat(history.get(0).path("acceptedAt")).isEqualTo(accepted.body().path("acceptedAt"));
         assertThat(history.get(0).path("bidId")).isEqualTo(accepted.body().path("bidId"));
+        setWindow(listing, databaseNow().minusMinutes(1), databaseNow());
+        assertThat(closingService.closeIfDue(listing.auctionId())).isTrue();
+        var settledRetry = bid(listing, first, 1_000_000);
+        assertThat(settledRetry.status()).isEqualTo(201);
+        assertThat(settledRetry.body()).isEqualTo(accepted.body());
     }
 
     @Test
