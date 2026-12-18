@@ -114,6 +114,36 @@ class RealtimePushIntegrationTest extends AuctionIntegrationSupport {
                 listing.auctionId())).isZero();
     }
 
+    /**
+     * 幂等重试（同一人重发已受理的同一报价）返回原回执，但行情没有变化，不能再推送一次：
+     * 否则其他人会收到一条"当前价 = 旧价格、领先者 = 旧出价人"的过期事件，落槌之后重试还会推送出"竞价中"的事件。
+     */
+    @Test
+    void anIdempotentRetryReturnsTheOriginalReceiptWithoutPushingAgain() throws Exception {
+        var listing = openListing();
+        var buyerA = signIn("buyer_a");
+        var buyerB = signIn("buyer_b");
+        var viewer = subscribe(listing, signIn("seller_demo"));
+
+        var original = bid(listing, buyerA, 1_000_000);
+        assertThat(original.status()).isEqualTo(201);
+        assertThat(viewer.next("bid", 1000).path("currentPrice").asLong()).isEqualTo(1_000_000);
+        assertThat(bid(listing, buyerB, 1_010_000).status()).isEqualTo(201);
+        assertThat(viewer.next("bid", 1000).path("currentPrice").asLong()).isEqualTo(1_010_000);
+
+        var retried = bid(listing, buyerA, 1_000_000);
+        assertThat(retried.status()).isEqualTo(201);
+        assertThat(retried.body()).isEqualTo(original.body());
+        viewer.expectSilence(600);
+
+        var now = databaseNow();
+        setWindow(listing, now.minusMinutes(2), now.minusSeconds(1));
+        assertThat(closingService.closeIfDue(listing.auctionId())).isTrue();
+        assertThat(viewer.next("closed", 1000).path("status").asString()).isEqualTo("SOLD");
+        assertThat(bid(listing, buyerA, 1_000_000).body()).isEqualTo(original.body());
+        viewer.expectSilence(600);
+    }
+
     @Test
     void closingPushesTheOutcome() throws Exception {
         var listing = openListing();

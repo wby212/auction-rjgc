@@ -59,14 +59,19 @@ public class BidService {
     }
 
     public AcceptedBid placeBid(long auctionId, long bidderId, long amount) {
-        AcceptedBid accepted = switch (policy.concurrency()) {
+        return switch (policy.concurrency()) {
             case PESSIMISTIC -> transactions.execute(status -> placeWithRowLock(auctionId, bidderId, amount));
             case OPTIMISTIC -> placeWithCompareAndSet(auctionId, bidderId, amount);
             case NONE -> transactions.execute(status -> placeWithoutLock(auctionId, bidderId, amount));
         };
-        // FR-30：只推送已提交的出价。通常走到这里事务已经提交（TransactionTemplate.execute 在提交后才返回），
-        // 立即推送；若调用方外层还有事务（出价加入了外层事务），则等外层提交后再推送。
-        // 失败的出价抛出异常，走不到这里；外层回滚时 afterCommit 不会执行，也不会推送。
+    }
+
+    /**
+     * FR-30：新受理的出价在事务提交后推送给正在看这一场的客户端。只在真正写入了一笔出价时调用：
+     * 幂等重试返回的是旧回执（见 {@link #validateOrReplay}），行情没有变化，不经过这里，因此不会重复推送。
+     * 调用时处于事务中，推送登记为 afterCommit：回滚（包括外层事务回滚）时不会执行。
+     */
+    private AcceptedBid announce(AcceptedBid accepted) {
         events.publishAfterCommit(AuctionEvent.bid(accepted));
         return accepted;
     }
@@ -87,7 +92,7 @@ public class BidService {
         if (auctions.updateLeader(auctionId, amount, bidderId, endAt) != 1) {
             throw new DataIntegrityViolationException("Could not update the leading bid for auction " + auctionId);
         }
-        return accepted(bidId, auction, amount, bidderId, bidderName, acceptedAt, endAt);
+        return announce(accepted(bidId, auction, amount, bidderId, bidderName, acceptedAt, endAt));
     }
 
     /** 方案 B：乐观并发。条件更新成功才算抢到；被抢先时重读最新行情，按同样的规则重新校验。 */
@@ -106,7 +111,7 @@ public class BidService {
                     return null;
                 }
                 long bidId = insertBid(auction, bidderId, amount, acceptedAt, endAt);
-                return accepted(bidId, auction, amount, bidderId, bidderName, acceptedAt, endAt);
+                return announce(accepted(bidId, auction, amount, bidderId, bidderName, acceptedAt, endAt));
             });
             if (result != null) {
                 return result;
@@ -129,7 +134,7 @@ public class BidService {
         LocalDateTime endAt = policy.endAfterBid(auction.endAt(), auction.originalEndAt(), acceptedAt);
         long bidId = insertBid(auction, bidderId, amount, acceptedAt, endAt);
         auctions.updateLeader(auctionId, amount, bidderId, endAt);
-        return accepted(bidId, auction, amount, bidderId, bidderName, acceptedAt, endAt);
+        return announce(accepted(bidId, auction, amount, bidderId, bidderName, acceptedAt, endAt));
     }
 
     /** 三种方案共用的业务规则。 */
