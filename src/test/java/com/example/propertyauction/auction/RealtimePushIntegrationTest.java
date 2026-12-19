@@ -8,20 +8,29 @@ import com.example.propertyauction.auction.push.AuctionEventHub;
 import com.example.propertyauction.auction.service.AuctionClosingService;
 import com.example.propertyauction.auction.service.BidService;
 import com.example.propertyauction.support.AuctionIntegrationSupport;
+import jakarta.servlet.http.HttpSession;
+import jakarta.servlet.http.HttpSessionEvent;
+import jakarta.servlet.http.HttpSessionListener;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -198,6 +207,104 @@ class RealtimePushIntegrationTest extends AuctionIntegrationSupport {
         assertThat(hub.subscriberCount(listing.auctionId())).isZero();
     }
 
+    /**
+     * 退出登录后，该会话此前建立的推送连接必须立即关闭：否则已退出的人仍能持续收到报价金额和领先者。
+     * 同一账号在另一处登录的会话、其他用户的会话不受影响。
+     */
+    @Test
+    void loggingOutClosesThatSessionsStreamsAndLeavesOtherSessionsAlone() throws Exception {
+        var listing = openListing();
+        var buyerA = signIn("buyer_a");
+        var leaving = signIn("buyer_b");
+        var sameUserElsewhere = signIn("buyer_b");
+        var leavingFirstTab = subscribe(listing, leaving);
+        var leavingSecondTab = subscribe(listing, leaving);
+        var stayingStream = subscribe(listing, sameUserElsewhere);
+        var sellerStream = subscribe(listing, signIn("seller_demo"));
+        assertThat(hub.subscriberCount(listing.auctionId())).isEqualTo(4);
+
+        assertThat(request("POST", "/api/logout", null, leaving).status()).isEqualTo(204);
+        assertError(request("GET", "/api/session", null, leaving), 401, "UNAUTHENTICATED");
+        // 退出登录的响应返回时，该会话的两条连接已经不在推送名单里
+        assertThat(hub.subscriberCount(listing.auctionId())).isEqualTo(2);
+
+        assertThat(bid(listing, buyerA, 1_000_000).status()).isEqualTo(201);
+        assertThat(stayingStream.next("bid", 1000).path("currentPrice").asLong()).isEqualTo(1_000_000);
+        assertThat(sellerStream.next("bid", 1000).path("currentPrice").asLong()).isEqualTo(1_000_000);
+        leavingFirstTab.expectClosedWithoutFurtherEvents(2000);
+        leavingSecondTab.expectClosedWithoutFurtherEvents(2000);
+
+        // 旧会话不能再订阅；重新登录后可以
+        assertThat(open(listing.auctionId(), leaving).statusCode()).isEqualTo(401);
+        var back = subscribe(listing, signIn("buyer_b"));
+        assertThat(bid(listing, sameUserElsewhere, 1_010_000).status()).isEqualTo(201);
+        assertThat(back.next("bid", 1000).path("currentPrice").asLong()).isEqualTo(1_010_000);
+    }
+
+    /** 会话超时失效与退出登录同等对待：失效后不再收到后续报价。 */
+    @Test
+    void anExpiredSessionStopsReceivingEvents() throws Exception {
+        var listing = openListing();
+        var buyerA = signIn("buyer_a");
+        var idle = signIn("buyer_b");
+        var idleStream = subscribe(listing, idle);
+        var activeStream = subscribe(listing, signIn("seller_demo"));
+
+        // 把这一个会话的空闲超时调成 1 秒并等它过期；容器在下一次检查该会话时将其销毁（与后台定时清理走同一条路径）
+        SESSIONS.get(idle.cookie().split("=", 2)[1]).setMaxInactiveInterval(1);
+        Thread.sleep(1500);
+        assertError(request("GET", "/api/session", null, idle), 401, "UNAUTHENTICATED");
+        assertThat(hub.subscriberCount(listing.auctionId())).isEqualTo(1);
+
+        assertThat(bid(listing, buyerA, 1_000_000).status()).isEqualTo(201);
+        assertThat(activeStream.next("bid", 1000).path("currentPrice").asLong()).isEqualTo(1_000_000);
+        idleStream.expectClosedWithoutFurtherEvents(2000);
+    }
+
+    /** 订阅过程中会话已经失效时不登记连接；会话失效时由容器回调关闭连接（不依赖具体的 Servlet 容器）。 */
+    @Test
+    void connectionsLiveAndDieWithTheirSession() throws Exception {
+        var listing = openListing();
+
+        var ended = new MockHttpSession();
+        ended.invalidate();
+        assertThat(hub.subscribe(listing.auctionId(), ended, "now")).isEmpty();
+        assertThat(hub.subscriberCount(listing.auctionId())).isZero();
+
+        var session = new MockHttpSession();
+        assertThat(hub.subscribe(listing.auctionId(), session, "now")).isPresent();
+        assertThat(hub.subscribe(listing.auctionId(), session, "now")).isPresent();
+        var other = new MockHttpSession();
+        assertThat(hub.subscribe(listing.auctionId(), other, "now")).isPresent();
+        assertThat(hub.subscriberCount(listing.auctionId())).isEqualTo(3);
+
+        session.invalidate();
+        assertThat(hub.subscriberCount(listing.auctionId())).isEqualTo(1);
+        other.invalidate();
+        assertThat(hub.subscriberCount(listing.auctionId())).isZero();
+    }
+
+    /** 记录容器创建的会话，仅供上面的超时测试调短某个会话的有效期。 */
+    private static final Map<String, HttpSession> SESSIONS = new ConcurrentHashMap<>();
+
+    @TestConfiguration
+    static class SessionTracking {
+        @Bean
+        HttpSessionListener sessionTracker() {
+            return new HttpSessionListener() {
+                @Override
+                public void sessionCreated(HttpSessionEvent event) {
+                    SESSIONS.put(event.getSession().getId(), event.getSession());
+                }
+
+                @Override
+                public void sessionDestroyed(HttpSessionEvent event) {
+                    SESSIONS.remove(event.getSession().getId());
+                }
+            };
+        }
+    }
+
     private PostedListing openListing() throws Exception {
         var listing = submit(signIn("seller_demo"), listingForm());
         approve(signIn("reviewer_demo"), listing);
@@ -233,10 +340,11 @@ class RealtimePushIntegrationTest extends AuctionIntegrationSupport {
     private static final class Probe {
         private final BlockingQueue<Event> events = new LinkedBlockingQueue<>();
         private final Stream<String> lines;
+        private final CompletableFuture<Void> finished;
 
         Probe(Stream<String> lines) {
             this.lines = lines;
-            CompletableFuture.runAsync(this::read);
+            this.finished = CompletableFuture.runAsync(this::read);
         }
 
         private void read() {
@@ -270,6 +378,16 @@ class RealtimePushIntegrationTest extends AuctionIntegrationSupport {
 
         void expectSilence(long millis) throws InterruptedException {
             assertThat(events.poll(millis, MILLISECONDS)).as("no event expected").isNull();
+        }
+
+        /** 服务端在限定时间内主动结束了这条连接，并且结束前没有再发来任何事件。 */
+        void expectClosedWithoutFurtherEvents(long millis) throws Exception {
+            try {
+                finished.get(millis, MILLISECONDS);
+            } catch (TimeoutException stillOpen) {
+                throw new AssertionError("stream still open after " + millis + " ms; events received meanwhile: " + events);
+            }
+            assertThat(events).as("events received after the session ended").isEmpty();
         }
 
         void close() {
