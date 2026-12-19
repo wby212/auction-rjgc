@@ -104,11 +104,31 @@ def start_backend(args, scheme, log_path):
            f"--spring.datasource.url=jdbc:mysql://{args.db_host}:{args.db_port}/property_auction",
            f"--spring.datasource.username={args.db_user}", f"--spring.datasource.password={args.db_password}",
            f"--auction.bidding.concurrency={scheme}", "--auction.anti-sniping.enabled=false",
-           "--auction.closing.enabled=false", "--logging.level.root=WARN"]
+           "--auction.closing.enabled=false", "--logging.level.root=WARN"] + list(args.backend_arg)
     log = open(log_path, "w", encoding="utf-8")
     proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
     wait_http(f"http://127.0.0.1:{args.port}/api/auctions")
+    warm_pool(args)
     return proc, log
+
+
+def warm_pool(args, timeout=240):
+    """/api/auctions 未登录时直接返回 401，不碰数据库；Hikari 连接池要到第一次取连接时才初始化。
+    机器繁忙时初始化可能耗时数十秒，期间所有请求都卡在 HikariDataSource 的锁上。
+    因此先用一次真实登录把连接池热起来，再开始压测。"""
+    body = json.dumps({"username": "buyer_a", "password": "demo-password"}).encode()
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        req = urllib.request.Request(f"http://127.0.0.1:{args.port}/api/login", data=body, method="POST",
+                                     headers={"content-type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                if r.status == 200:
+                    time.sleep(3)  # 留时间让连接池补齐 minimum-idle
+                    return
+        except Exception:
+            time.sleep(1)
+    raise RuntimeError("connection pool did not warm up")
 
 
 def run_jmeter(args, auction_id, threads, duration, jtl):
@@ -117,6 +137,7 @@ def run_jmeter(args, auction_id, threads, duration, jtl):
     cmd = [args.jmeter, "-n", "-t", str(args.plan), "-l", str(jtl),
            f"-Jport={args.port}", f"-JauctionId={auction_id}", f"-Jthreads={threads}",
            f"-Jramp={args.ramp}", f"-Jduration={duration}",
+           f"-JthinkMin={args.think_min}", f"-JthinkRange={args.think_range}",
            "-Jjmeter.save.saveservice.output_format=csv", "-Jsample_variables=bizCode",
            "-Jjmeter.save.saveservice.timestamp_format=ms"]
     env = dict(os.environ, JAVA_HOME=str(pathlib.Path(args.java).parents[1]),
@@ -191,6 +212,12 @@ def main():
     parser.add_argument("--duration", type=int, default=30)
     parser.add_argument("--ramp", type=int, default=2)
     parser.add_argument("--repeats", type=int, default=1)
+    # 调优实验：透传给后端的启动参数（可重复），如 --backend-arg=--spring.datasource.hikari.maximum-pool-size=20
+    parser.add_argument("--backend-arg", action="append", default=[])
+    # 思考时间：每轮"查询行情"前等待 thinkMin + [0, thinkRange) 毫秒；默认 0 即极限压力（闭环、无停顿）
+    parser.add_argument("--think-min", type=int, default=0)
+    parser.add_argument("--think-range", type=int, default=0)
+    parser.add_argument("--label", default="")
     args = parser.parse_args()
 
     out = pathlib.Path(args.out)
@@ -209,8 +236,8 @@ def main():
                     jtl = out / f"{scheme}-{threads}-r{rep}.jtl"
                     print(f"[{scheme}] threads={threads} rep={rep} auction={auction_id}", flush=True)
                     run_jmeter(args, auction_id, threads, args.duration, jtl)
-                    row = {"scheme": scheme, "scheme_name": SCHEME_NAMES[scheme], "threads": threads, "repeat": rep,
-                           "auction_id": auction_id}
+                    row = {"label": args.label, "scheme": scheme, "scheme_name": SCHEME_NAMES[scheme],
+                           "threads": threads, "repeat": rep, "auction_id": auction_id}
                     row.update(analyse(jtl, args.ramp))
                     row.update(consistency(args, auction_id))
                     print(json.dumps(row, ensure_ascii=False), flush=True)

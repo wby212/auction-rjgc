@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.transaction.TransactionException;
@@ -26,7 +27,8 @@ public class ApiExceptionHandler {
         body.put("code", exception.code());
         body.put("message", exception.getMessage());
         body.putAll(exception.details());
-        return ResponseEntity.status(exception.status()).body(body);
+        // 显式指定 JSON：订阅场次事件的请求 Accept 为 text/event-stream，出错时仍要返回原本的状态码。
+        return ResponseEntity.status(exception.status()).contentType(MediaType.APPLICATION_JSON).body(body);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

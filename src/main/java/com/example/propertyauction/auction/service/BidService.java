@@ -6,6 +6,8 @@ import com.example.propertyauction.auction.persistence.AuctionMapper;
 import com.example.propertyauction.auction.persistence.AuctionSnapshot;
 import com.example.propertyauction.auction.persistence.AuctionState;
 import com.example.propertyauction.auction.persistence.BidMapper;
+import com.example.propertyauction.auction.push.AuctionEvent;
+import com.example.propertyauction.auction.push.AuctionEventHub;
 import com.example.propertyauction.auth.persistence.AppUserMapper;
 import com.example.propertyauction.auth.session.SessionAccessException;
 import com.example.propertyauction.common.persistence.DatabaseClock;
@@ -40,9 +42,11 @@ public class BidService {
     private final BiddingPolicy policy;
     private final TransactionTemplate transactions;
     private final TransactionTemplate readCommittedTransactions;
+    private final AuctionEventHub events;
 
     public BidService(AuctionMapper auctions, BidMapper bids, DatabaseClock clock, AppUserMapper users,
-                      BiddingPolicy policy, PlatformTransactionManager transactionManager) {
+                      BiddingPolicy policy, PlatformTransactionManager transactionManager, AuctionEventHub events) {
+        this.events = events;
         this.auctions = auctions;
         this.bids = bids;
         this.clock = clock;
@@ -62,6 +66,16 @@ public class BidService {
         };
     }
 
+    /**
+     * FR-30：新受理的出价在事务提交后推送给正在看这一场的客户端。只在真正写入了一笔出价时调用：
+     * 幂等重试返回的是旧回执（见 {@link #validateOrReplay}），行情没有变化，不经过这里，因此不会重复推送。
+     * 调用时处于事务中，推送登记为 afterCommit：回滚（包括外层事务回滚）时不会执行。
+     */
+    private AcceptedBid announce(AcceptedBid accepted) {
+        events.publishAfterCommit(AuctionEvent.bid(accepted));
+        return accepted;
+    }
+
     /** 方案 A：行锁。持锁期间完成"读时钟 → 校验 → 插入出价 → 更新领先者/截止时间"。 */
     private AcceptedBid placeWithRowLock(long auctionId, long bidderId, long amount) {
         var auction = auctions.lockById(auctionId);
@@ -78,7 +92,7 @@ public class BidService {
         if (auctions.updateLeader(auctionId, amount, bidderId, endAt) != 1) {
             throw new DataIntegrityViolationException("Could not update the leading bid for auction " + auctionId);
         }
-        return accepted(bidId, auction, amount, bidderId, bidderName, acceptedAt, endAt);
+        return announce(accepted(bidId, auction, amount, bidderId, bidderName, acceptedAt, endAt));
     }
 
     /** 方案 B：乐观并发。条件更新成功才算抢到；被抢先时重读最新行情，按同样的规则重新校验。 */
@@ -97,7 +111,7 @@ public class BidService {
                     return null;
                 }
                 long bidId = insertBid(auction, bidderId, amount, acceptedAt, endAt);
-                return accepted(bidId, auction, amount, bidderId, bidderName, acceptedAt, endAt);
+                return announce(accepted(bidId, auction, amount, bidderId, bidderName, acceptedAt, endAt));
             });
             if (result != null) {
                 return result;
@@ -120,7 +134,7 @@ public class BidService {
         LocalDateTime endAt = policy.endAfterBid(auction.endAt(), auction.originalEndAt(), acceptedAt);
         long bidId = insertBid(auction, bidderId, amount, acceptedAt, endAt);
         auctions.updateLeader(auctionId, amount, bidderId, endAt);
-        return accepted(bidId, auction, amount, bidderId, bidderName, acceptedAt, endAt);
+        return announce(accepted(bidId, auction, amount, bidderId, bidderName, acceptedAt, endAt));
     }
 
     /** 三种方案共用的业务规则。 */
@@ -147,11 +161,16 @@ public class BidService {
         }
 
         BigInteger minimum = AuctionPricing.minimumNextPrice(auction.startPrice(), auction.step(), auction.currentPrice());
+        BigInteger maximum = AuctionPricing.maximumNextPrice(auction.startPrice(), auction.step(), auction.currentPrice());
+
         if (BigInteger.valueOf(amount).compareTo(minimum) < 0) {
-            throw priceError("PRICE_TOO_LOW", "报价低于最低可报价 " + minimum + " 元", auction.currentPrice(), minimum);
+            throw priceError("PRICE_TOO_LOW", "报价低于最低可报价 " + minimum + " 元", auction.currentPrice(), minimum,maximum);
         }
         if ((amount - auction.startPrice()) % auction.step() != 0) {
-            throw priceError("INVALID_STEP", "报价与起拍价的差额必须为加价步长的整数倍", auction.currentPrice(), minimum);
+            throw priceError("INVALID_STEP", "报价与起拍价的差额必须为加价步长的整数倍", auction.currentPrice(), minimum,maximum);
+        }
+        if (BigInteger.valueOf(amount).compareTo(maximum) > 0) {
+            throw priceError("PRICE_TOO_HIGH", "单次加价不能超过 10 个步长，最高可报 " + maximum + " 元", auction.currentPrice(), minimum,maximum);
         }
         return null;
     }
@@ -176,10 +195,11 @@ public class BidService {
                 endAt, endAt.isAfter(auction.endAt()));
     }
 
-    private static ApiException priceError(String code, String message, Long currentPrice, BigInteger minimum) {
+    private static ApiException priceError(String code, String message, Long currentPrice, BigInteger minimum, BigInteger maximum) {
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("currentPrice", currentPrice);
         details.put("minNextPrice", minimum);
+        details.put("maxNextPrice", maximum);
         return new ApiException(HttpStatus.CONFLICT, code, message, details);
     }
 

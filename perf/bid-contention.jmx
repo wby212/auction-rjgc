@@ -95,6 +95,11 @@
             <stringProp name="JSONPostProcessor.defaultValues">1000000</stringProp>
           </JSONPostProcessor>
           <hashTree/>
+          <UniformRandomTimer guiclass="UniformRandomTimerGui" testclass="UniformRandomTimer" testname="思考时间（默认 0 = 极限压力）">
+            <stringProp name="ConstantTimer.delay">${__P(thinkMin,0)}</stringProp>
+            <stringProp name="RandomTimer.range">${__P(thinkRange,0)}</stringProp>
+          </UniformRandomTimer>
+          <hashTree/>
         </hashTree>
         <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="出价">
           <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
