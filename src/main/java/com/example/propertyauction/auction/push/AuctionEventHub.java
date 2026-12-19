@@ -18,6 +18,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -256,9 +258,13 @@ public class AuctionEventHub implements DisposableBean {
         });
     }
 
-    /** 应用关闭时主动结束所有长连接，避免拖慢停机。 */
-    @Override
-    public void destroy() throws InterruptedException {
+    /**
+     * 应用开始关闭时立即结束所有长连接。必须赶在 Web 服务器“优雅停机”之前：
+     * 优雅停机会等待进行中的请求结束，而推送连接不会自己结束，不处理的话每次停机都要等满超时（默认 30 秒）。
+     * ContextClosedEvent 在停机流程的最开始发布，早于优雅停机。
+     */
+    @EventListener(ContextClosedEvent.class)
+    public void closeAllConnections() {
         List<Connection> open;
         synchronized (registry) {
             open = subscribers.values().stream().flatMap(Set::stream).toList();
@@ -266,6 +272,11 @@ public class AuctionEventHub implements DisposableBean {
             sessions.clear();
         }
         open.forEach(connection -> complete(connection.emitter()));
+    }
+
+    @Override
+    public void destroy() throws InterruptedException {
+        closeAllConnections();
         sender.shutdown();
         if (!sender.awaitTermination(2, TimeUnit.SECONDS)) {
             logger.warn("Auction push thread did not stop in time");
